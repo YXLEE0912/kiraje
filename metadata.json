@@ -1,0 +1,6 @@
+{
+  "name": "SuaraKira",
+  "description": "Speak. Verify. Settle. Track. Grow. Business cash book, baking prep tracker, and receipt organizer for Malaysian home-based cookie and baked-goods micro-sellers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
