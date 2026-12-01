@@ -6,3 +6,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 !CLAUDE.md
+
+# sample chats/receipts are private; only the README is tracked
+scripts/samples/*
+!scripts/samples/README.md
