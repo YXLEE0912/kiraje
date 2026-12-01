@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
@@ -9,6 +10,17 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db, init_db
 from app.routers import assistant, dashboard, export, ingest, ingest_csv, transactions
+
+
+def _version() -> str:
+    sha = os.environ.get("RAILWAY_GIT_COMMIT_SHA", "")
+    return sha[:7] if sha else "local"
+
+
+def _db_path() -> str:
+    if settings.database_url.startswith("sqlite:///"):
+        return settings.database_url.removeprefix("sqlite:///")
+    return settings.database_url.split("@")[-1]  # non-sqlite: host only, no credentials
 
 
 @asynccontextmanager
@@ -34,5 +46,5 @@ def health(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
     except Exception:
-        return JSONResponse({"status": "error", "db": "error"}, status_code=503)
-    return {"status": "ok", "db": "ok"}
+        return JSONResponse({"status": "error", "db": "error", "version": _version()}, status_code=503)
+    return {"status": "ok", "db": "ok", "version": _version(), "dbPath": _db_path()}
