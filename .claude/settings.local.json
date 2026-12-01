@@ -1,9 +1,0 @@
-{
-  "env": {
-    "ANTHROPIC_BASE_URL": "https://api.ilmu.ai/anthropic",
-    "ANTHROPIC_API_KEY": "sk-8be9693beb05c5540a6fbefd6ba0af6c4b209eb8902ef92a",
-    "ANTHROPIC_MODEL": "ilmu-glm-5.3",
-    "ANTHROPIC_SMALL_FAST_MODEL": "ilmu-mini-v3.3",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "ilmu-mini-v3.3"
-  }
-}
