@@ -1,0 +1,26 @@
+{
+  "fileName": "orders.csv",
+  "rows": [
+    {
+      "id": "csv-row-1", "customer": "Customer G", "pickupSlot": "Friday 12PM–3PM", "paymentMethod": "TNG eWallet",
+      "paymentStatus": "paid", "paidAmount": 42.0,
+      "items": [
+        {"skuId": "choc-chip-big", "name": "Chocolate Chip [Big]", "quantity": 1, "unitPrice": 32.0, "lineTotal": 32.0},
+        {"skuId": "soft-vanilla", "name": "Vanilla Soft Cookie", "quantity": 2, "unitPrice": 5.0, "lineTotal": 10.0}
+      ],
+      "rawProofText": "2026-11-30 08:45 | Customer G | Chocolate Chip [Big] x1, Vanilla Soft Cookie x2 | Friday 12PM–3PM | TNG eWallet",
+      "proofLink": "https://example.com/proof_g.jpg",
+      "included": true, "total": 42.0, "needsReview": false, "reviewReasons": []
+    },
+    {
+      "id": "csv-row-2", "customer": "Customer H", "pickupSlot": "Friday 3PM–6PM", "paymentMethod": "Pending Transfer",
+      "paymentStatus": "unpaid", "paidAmount": 0.0,
+      "items": [
+        {"skuId": "choc-chip-med", "name": "Chocolate Chip [Medium]", "quantity": 2, "unitPrice": 23.0, "lineTotal": 46.0}
+      ],
+      "rawProofText": "2026-11-30 09:12 | Customer H | Chocolate Chip [Medium] x2 | Friday 3PM–6PM | Pending Transfer",
+      "included": true, "total": 46.0, "needsReview": false, "reviewReasons": []
+    }
+  ],
+  "status": "pending"
+}

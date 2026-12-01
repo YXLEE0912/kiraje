@@ -1,0 +1,110 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from app import schemas as s
+
+FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURE_MODELS = {
+    "whatsapp_draft_simple.json": s.OrderDraft,
+    "whatsapp_draft_partial_paid.json": s.OrderDraft,
+    "whatsapp_draft_needs_review.json": s.OrderDraft,
+    "receipt_draft.json": s.ReceiptDraft,
+    "csv_batch_preview.json": s.CsvBatchDraft,
+}
+EXPECTED_ROUTES = {
+    ("GET", "/api/bootstrap"), ("GET", "/api/summary"),
+    ("POST", "/api/ingest/whatsapp"), ("POST", "/api/ingest/receipt"), ("POST", "/api/ingest/csv"),
+    ("POST", "/api/transactions"), ("PATCH", "/api/transactions/{tx_id}"),
+    ("POST", "/api/assistant/query"), ("GET", "/api/export/csv"), ("GET", "/api/export/pdf"),
+    ("GET", "/health"),
+}  # WhatsApp bot webhook is unspecified: intentionally absent.
+
+
+@pytest.mark.parametrize("name", FIXTURE_MODELS)
+def test_fixture_validates(name):
+    data = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    model = FIXTURE_MODELS[name].model_validate(data)
+    out = model.model_dump(by_alias=True, mode="json", exclude_none=True)
+    # Fixture maths must agree with the server-side recomputation.
+    if "total" in data:
+        assert out["total"] == data["total"]
+    for a, b in zip(data.get("rows", []), out.get("rows", [])):
+        assert a["total"] == b["total"]
+
+
+def test_all_contract_routes_registered(client):
+    have = {(m.upper(), p) for p, ops in client.app.openapi()["paths"].items() for m in ops}
+    assert EXPECTED_ROUTES <= have
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"status": "ok", "db": "ok"}
+
+
+def test_bootstrap_and_summary(client):
+    body = client.get("/api/bootstrap").json()
+    s.BootstrapResponse.model_validate(body)
+    assert body["transactions"][1]["paidAt"] is None  # unset optionals are explicit nulls
+    s.SummaryResponse.model_validate(client.get("/api/summary").json())
+
+
+def test_ingest_whatsapp(client):
+    r = client.post("/api/ingest/whatsapp", data={"rawText": "choc chip - big: 2, jap i bayar"})
+    assert r.status_code == 200
+    s.OrderDraft.model_validate(r.json())
+    r = client.post("/api/ingest/whatsapp", files={"proofImage": ("x.jpg", b"fake", "image/jpeg")})
+    assert s.OrderDraft.model_validate(r.json()).input_source == "whatsapp_screenshot"
+    assert client.post("/api/ingest/whatsapp").status_code == 422
+
+
+def test_ingest_receipt_and_csv(client):
+    r = client.post("/api/ingest/receipt", files={"image": ("r.jpg", b"fake", "image/jpeg")})
+    s.ReceiptDraft.model_validate(r.json())
+    r = client.post("/api/ingest/csv", files={"file": ("orders.csv", b"a,b\n1,2", "text/csv")})
+    assert s.CsvBatchDraft.model_validate(r.json()).file_name == "orders.csv"
+
+
+def test_save_transactions(client):
+    order = json.loads((FIXTURES / "whatsapp_draft_simple.json").read_text(encoding="utf-8"))
+    receipt = json.loads((FIXTURES / "receipt_draft.json").read_text(encoding="utf-8"))
+    csv_rows = json.loads((FIXTURES / "csv_batch_preview.json").read_text(encoding="utf-8"))["rows"]
+    csv_rows[1]["included"] = False
+    for body, n in [({"kind": "order", "draft": order}, 1), ({"kind": "receipt", "draft": receipt}, 1),
+                    ({"kind": "csv_batch", "rows": csv_rows}, 1)]:
+        r = client.post("/api/transactions", json=body)
+        assert r.status_code == 201, r.text
+        txs = s.SaveTransactionsResponse.model_validate(r.json()).transactions
+        assert len(txs) == n and txs[0].id
+    assert client.post("/api/transactions", json={"kind": "nope"}).status_code == 422
+
+
+def test_patch_transaction(client):
+    r = client.patch("/api/transactions/TX-2026-1102", json={"paymentStatus": "paid"})
+    tx = s.Transaction.model_validate(r.json())
+    assert tx.payment_status == "paid" and tx.paid_amount == tx.total_amount
+    r = client.patch("/api/transactions/TX-2026-1102", json={"paymentStatus": "unpaid", "paidAmount": 0})
+    assert s.Transaction.model_validate(r.json()).paid_amount == 0
+    assert client.patch("/api/transactions/NOPE", json={}).status_code == 404
+
+
+def test_assistant(client):
+    for lang in ("en", "bm", "zh"):
+        r = client.post("/api/assistant/query", json={"question": "who has not paid?", "language": lang})
+        assert s.AssistantAnswer.model_validate(r.json()).text
+    assert client.post("/api/assistant/query", json={"question": ""}).status_code == 422
+
+
+def test_exports(client):
+    r = client.get("/api/export/csv")
+    assert r.headers["content-type"].startswith("text/csv") and r.text.startswith('"Transaction ID"')
+    assert len(r.text.splitlines()[0].split(",")) == 12
+    r = client.get("/api/export/pdf?period=weekly")
+    assert r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
+    assert client.get("/api/export/pdf?period=monthly").status_code == 422
+
+
+def test_cors(client):
+    r = client.options("/api/bootstrap", headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "GET"})
+    assert r.headers["access-control-allow-origin"] == "http://localhost:3000"

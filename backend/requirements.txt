@@ -1,0 +1,8 @@
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+sqlalchemy==2.0.58  # must stay <2.1 (2.1 fails on the Windows dev machine)
+httpx==0.29.0
+python-multipart==0.0.34
+pytest==9.2.0

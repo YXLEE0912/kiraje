@@ -1,0 +1,19 @@
+{
+  "customer": "Customer D",
+  "pickupSlot": "Friday 3PM–6PM",
+  "paymentStatus": "partial",
+  "paidAmount": 20.0,
+  "inputSource": "whatsapp_text",
+  "rawProofText": "choc chip medium - 2, double choc soft - 1, deposit RM20 dulu",
+  "detectedCue": "Partial deposit RM20.00 detected",
+  "cuePhrase": "deposit RM20",
+  "items": [
+    {"skuId": "choc-chip-med", "name": "Chocolate Chip [Medium]", "quantity": 2, "unitPrice": 23.0, "lineTotal": 46.0},
+    {"skuId": "soft-double-choc", "name": "Double Chocolate Soft Cookie", "quantity": 1, "unitPrice": 6.0, "lineTotal": 6.0}
+  ],
+  "total": 52.0,
+  "needsReview": false,
+  "reviewReasons": [],
+  "mathVerified": true,
+  "status": "pending"
+}
