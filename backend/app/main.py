@@ -1,3 +1,4 @@
+import logging
 import os
 from contextlib import asynccontextmanager
 
@@ -10,6 +11,12 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db, init_db
 from app.routers import assistant, dashboard, export, ingest, ingest_csv, transactions
+
+logger = logging.getLogger("kiraje.startup")
+
+
+def _ilmu_configured() -> bool:
+    return bool(settings.ilmu_api_key and settings.ilmu_base_url)
 
 
 def _version() -> str:
@@ -25,6 +32,8 @@ def _db_path() -> str:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if not _ilmu_configured():  # names only, never the values
+        logger.warning("ILMU not configured: ILMU_API_KEY or ILMU_BASE_URL missing; extraction endpoints will fail")
     init_db()
     yield
 
@@ -43,8 +52,9 @@ for r in (dashboard.router, ingest.router, ingest_csv.router, transactions.route
 
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
+    ilmu = "configured" if _ilmu_configured() else "missing"
     try:
         db.execute(text("SELECT 1"))
     except Exception:
-        return JSONResponse({"status": "error", "db": "error", "version": _version()}, status_code=503)
-    return {"status": "ok", "db": "ok", "version": _version(), "dbPath": _db_path()}
+        return JSONResponse({"status": "error", "db": "error", "version": _version(), "ilmu": ilmu}, status_code=503)
+    return {"status": "ok", "db": "ok", "version": _version(), "dbPath": _db_path(), "ilmu": ilmu}

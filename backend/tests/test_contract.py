@@ -43,6 +43,33 @@ def test_health(client):
     body = client.get("/health").json()
     assert body["status"] == "ok" and body["db"] == "ok"
     assert body["version"] and "dbPath" in body and body["dbPath"]  # no secrets, path only
+    assert body["ilmu"] in ("configured", "missing")  # state only, never the values
+
+
+def test_startup_warns_when_ilmu_not_configured(caplog, monkeypatch):
+    import logging
+
+    from app import main as main_mod
+
+    monkeypatch.setattr(main_mod.settings, "ilmu_api_key", "")
+    monkeypatch.setattr(main_mod.settings, "ilmu_base_url", "")
+    assert main_mod._ilmu_configured() is False
+    from fastapi.testclient import TestClient
+    with caplog.at_level(logging.WARNING, logger="kiraje.startup"):
+        with TestClient(main_mod.app) as c:  # entering re-runs lifespan
+            assert c.get("/health").json()["ilmu"] == "missing"
+    assert any(r.levelno == logging.WARNING and "ILMU not configured" in r.getMessage()
+               for r in caplog.records)
+    # names only — the values are never logged
+    assert "api_key" not in caplog.text.lower() or "ILMU_API_KEY" in caplog.text
+
+
+def test_health_ilmu_configured_when_key_present(client, monkeypatch):
+    from app import main as main_mod
+
+    monkeypatch.setattr(main_mod.settings, "ilmu_api_key", "x")
+    assert main_mod._ilmu_configured() is True
+    assert client.get("/health").json()["ilmu"] == "configured"
 
 
 def test_bootstrap_and_summary(client):
@@ -56,14 +83,19 @@ def test_ingest_whatsapp(client):
     r = client.post("/api/ingest/whatsapp", data={"rawText": "choc chip - big: 2, jap i bayar"})
     assert r.status_code == 200
     s.OrderDraft.model_validate(r.json())
-    r = client.post("/api/ingest/whatsapp", files={"proofImage": ("x.jpg", b"fake", "image/jpeg")})
+    r = client.post("/api/ingest/whatsapp", files={"proofImage": ("x.jpg", b"\xff\xd8\xff\xe0", "image/jpeg")})
     assert s.OrderDraft.model_validate(r.json()).input_source == "whatsapp_screenshot"
     assert client.post("/api/ingest/whatsapp").status_code == 422
+    # declared type supported but signature is not -> 415
+    r = client.post("/api/ingest/whatsapp", files={"proofImage": ("x.jpg", b"not a jpeg", "image/jpeg")})
+    assert r.status_code == 415 and r.json()["detail"] == "unsupported_file_type"
 
 
 def test_ingest_receipt_and_csv(client):
-    r = client.post("/api/ingest/receipt", files={"image": ("r.jpg", b"fake", "image/jpeg")})
+    r = client.post("/api/ingest/receipt", files={"image": ("r.jpg", b"\xff\xd8\xff\xe0", "image/jpeg")})
     s.ReceiptDraft.model_validate(r.json())
+    r = client.post("/api/ingest/receipt", files={"image": ("r.jpg", b"not a jpeg", "image/jpeg")})
+    assert r.status_code == 415 and r.json()["detail"] == "unsupported_file_type"
     r = client.post("/api/ingest/csv", files={"file": ("orders.csv", b"a,b\n1,2", "text/csv")})
     assert s.CsvBatchDraft.model_validate(r.json()).file_name == "orders.csv"
 
