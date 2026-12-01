@@ -1,0 +1,17 @@
+{
+  "receiptId": "#R-005",
+  "storeName": "Kedai Bahan Kek Demo",
+  "date": "30 Nov 2026",
+  "category": "Ingredients",
+  "imageUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+  "lineItems": [
+    {"name": "Tepung Gandum (2kg)", "amount": 8.5},
+    {"name": "Buttercup (250g)", "amount": 12.0},
+    {"name": "Dark Chocolate Chips (100g)", "amount": 15.0}
+  ],
+  "total": 35.5,
+  "needsReview": false,
+  "reviewReasons": [],
+  "mathVerified": true,
+  "status": "pending"
+}

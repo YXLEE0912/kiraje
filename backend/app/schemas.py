@@ -2,7 +2,7 @@
 
 Rules: additive only vs. the frontend types; no phone numbers; all money maths done here in
 Python (validators overwrite line totals / totals), never by the LLM.
-Routers should return with response_model_exclude_none=True so optional TS fields stay absent.
+Unset optional fields are returned explicitly as null (no response_model_exclude_none).
 """
 from __future__ import annotations
 
@@ -186,7 +186,7 @@ class SaveTransactionsResponse(Camel):
     transactions: list[Transaction]
 
 
-# PATCH /api/transactions/{id}: partial update. Covers mark paid, undo and resolve review.
+# PATCH /api/transactions/{tx_id}: partial update. Covers mark paid, undo and resolve review.
 #   mark paid -> {"paymentStatus": "paid"}
 #   undo      -> previous values, e.g. {"paymentStatus": "unpaid", "paidAmount": 0,
 #                "needsReview": true, "reviewReasons": [...]}  (server clears paidAt when not fully paid)

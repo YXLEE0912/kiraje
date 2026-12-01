@@ -2,7 +2,7 @@
 
 Owner: Person A. Source of truth for shapes: [`app/schemas.py`](app/schemas.py) (JSON is camelCase, matching `src/types/finance.ts`). DB: [`app/models.py`](app/models.py).
 Rules: additive only vs. the frontend types · all money maths in Python (`total = Σ quantity × unitPrice`) · customer alias only · uploads deleted after extraction.
-Routers should return with `response_model_exclude_none=True` so optional fields stay absent (as in the mocks).
+Unset optional fields are returned explicitly as `null` (routers do not use `response_model_exclude_none`).
 
 ## Frontend changes needed
 
@@ -17,11 +17,12 @@ Differences from the current mocks. Everything not listed here is unchanged.
 | 5 | **Export is weekly only.** Monthly/annual P&L report and `historicalYtd` are not served: `ExportReportModal` annual mode must be removed or kept on local data. `generateCashBookCsv` → `GET /api/export/csv`; print-to-PDF → `GET /api/export/pdf?period=weekly`. | Decision 2 |
 | 6 | **Bootstrap has no `chatMessages`** (chat is client-side; seed it locally). It adds `pantryMeta` and `summary`. `pantryMeta` / `shoppingList` keep the key `inPantry` (no rename on the wire); `required` / `deficit` may now be fractional numbers (units can be `g`, `ml`, `pcs`). | Decision 5 |
 | 7 | **Dashboard / prep / margins come from `GET /api/summary`**, not `computeDashboardSummary` / `computePrepAndShoppingList` / `computeSkuMargins`. Refetch after every save or PATCH. | Maths in Python |
-| 8 | **Mark paid / undo / resolve are one `PATCH /api/transactions/{id}`** with a partial body (see below). Undo sends the previous values; server clears `paidAt` if not fully paid. | Decision 6 |
+| 8 | **Mark paid / undo / resolve are one `PATCH /api/transactions/{tx_id}`** with a partial body (see below). Undo sends the previous values; server clears `paidAt` if not fully paid. | Decision 6 |
 | 9 | **`inputSource` gains `whatsapp_bot` and `manual`** (wire values stay lower-case). Any `switch` on it needs a default. | Decision 1 |
 | 10 | **New optional fields** (additive; ignore if unused): `OrderLineItem.lineTotal`; `OrderDraft`/`CsvBatchOrderRow`/`ReceiptDraft` `total`, `needsReview`, `reviewReasons[]`; `OrderDraft.cuePhrase`, `pickupDate`, `mathVerified`; `Transaction.pickupDate`, `reviewReasons[]`, `mathVerified`, `createdAt`, `paidAt`; `SellerProfile.reportPeriodWeekly`. `reviewReason` (single string) is kept = first of `reviewReasons`. | Decision 3 |
 | 11 | **`POST /api/ingest/whatsapp` returns 422 `{"detail":"no_items_found"}`** where `parseWhatsAppOrder` returned `null`. | see Q3 |
 | 12 | **`pendingDays`, `month`, `date` are derived server-side** from `createdAt` / `occurredOn`. | — |
+| 13 | **Unset optional fields arrive as `null`, not absent** (e.g. `pickupSlot`, `proofImage`, `paidAt`). The TS types use `?: string`, so widen them to `string \| null` or treat `null` like `undefined` (`??`, not `=== undefined`). | JSON contract |
 
 ## Endpoints
 
@@ -33,7 +34,7 @@ Differences from the current mocks. Everything not listed here is unchanged.
 | POST | `/api/ingest/receipt` | A | `buildReceiptDraft` |
 | POST | `/api/ingest/csv` | B | `parseOrderCsv` |
 | POST | `/api/transactions` | B | context `saveOrderDraft` / `saveCsvBatchDraft` / `saveReceiptDraft` |
-| PATCH | `/api/transactions/{id}` | B | context `markOrderPaid` / `undoLastMarkPaid` / `resolveReviewFlag` |
+| PATCH | `/api/transactions/{tx_id}` | B | context `markOrderPaid` / `undoLastMarkPaid` / `resolveReviewFlag` |
 | POST | `/api/assistant/query` | A | `askBusinessAssistant` |
 | GET | `/api/export/csv` | B | `generateCashBookCsv` |
 | GET | `/api/export/pdf?period=weekly` | B | browser print in `ExportReportModal` |
@@ -159,7 +160,7 @@ Response `SaveTransactionsResponse` (`201`):
 }]}
 ```
 
-### PATCH /api/transactions/{id}
+### PATCH /api/transactions/{tx_id}
 Request: `TransactionPatch`, every field optional: `totalAmount`, `paidAmount`, `paymentStatus`, `needsReview`, `reviewReasons`. Response: the updated `Transaction`. `404` if unknown id.
 Server rules: `paid` ⇒ `paidAmount = totalAmount`, set `paidAt` = now, clear `needsReview`; `unpaid` ⇒ `paidAmount = 0`, `paidAt = null`; if only amounts are sent, status is derived and `paidAt` is set only when fully paid.
 ```json
