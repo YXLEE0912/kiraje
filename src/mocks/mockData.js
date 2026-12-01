@@ -304,7 +304,7 @@ export const COOKIE_CATALOG = [
   },
 ];
 
-// Pantry Inventory Benchmarks for Shopping Alerts
+// Stock & Pantry Inventory Benchmarks for Restock Alerts
 export const INGREDIENT_PANTRY_META = {
   butter_g: { label: 'Pure Butter / Buttercup', unit: 'g', inPantry: 600 },
   flour_g: { label: 'All-Purpose Baking Flour', unit: 'g', inPantry: 1500 },
@@ -323,7 +323,7 @@ export const INGREDIENT_PANTRY_META = {
 
 // Initial Business Transactions (Anonymized Customer Aliases)
 export const INITIAL_TRANSACTIONS = [
-  // Active Friday Pickup Orders (Feeds Tomorrow's Prep & Shopping List)
+  // Active Friday Pickup Orders (Feeds Tomorrow's Prep & Restock List)
   {
     id: 'TX-2026-1101',
     month: '2026-11',
@@ -496,7 +496,7 @@ export const INITIAL_TRANSACTIONS = [
     trustCheckSummary: '2×RM32 + 2×RM23 + 1×RM6 = RM116.00 ✓ Verified',
     duplicateCheckPassed: true,
   },
-  // Local Baking Supply Receipts (#R-001, #R-002, #R-003)
+  // Local Inventory Cost & Supply Receipts (#R-001, #R-002, #R-003)
   {
     id: 'TX-2026-1107',
     month: '2026-11',
@@ -508,10 +508,10 @@ export const INITIAL_TRANSACTIONS = [
     totalAmount: 148.5,
     paidAmount: 148.5,
     paymentStatus: 'paid',
-    expenseCategory: 'Ingredients',
+    expenseCategory: 'Inventory Cost',
     needsReview: false,
     inputSource: 'receipt_ocr',
-    inputMethodLabel: 'Receipt OCR (#R-001)',
+    inputMethodLabel: 'Inventory Cost Receipt OCR (#R-001)',
     receiptId: '#R-001',
     receiptImage: RECEIPT_INGREDIENTS_IMG,
     lineItems: [
@@ -575,7 +575,7 @@ export const INITIAL_TRANSACTIONS = [
 export const HISTORICAL_YTD_2026 = {
   grossBusinessSalesPriorMonths: 14280.0,
   expensesPriorMonths: {
-    Ingredients: 4860.0,
+    'Inventory Cost': 4860.0,
     Packaging: 1120.0,
     Utilities: 490.0,
   },
@@ -584,7 +584,7 @@ export const HISTORICAL_YTD_2026 = {
       receiptId: '#R-000A',
       date: '28 Oct 2026',
       store: 'Bake With Yen Shah Alam',
-      category: 'Ingredients',
+      category: 'Inventory Cost',
       amount: 412.0,
     },
     {
@@ -598,14 +598,14 @@ export const HISTORICAL_YTD_2026 = {
       receiptId: '#R-000C',
       date: '04 Oct 2026',
       store: 'Kedai Bahan Kek Sri Muda',
-      category: 'Ingredients',
+      category: 'Inventory Cost',
       amount: 295.0,
     },
     {
       receiptId: '#R-000D',
       date: '22 Sep 2026',
       store: 'Bake With Yen Shah Alam',
-      category: 'Ingredients',
+      category: 'Inventory Cost',
       amount: 368.0,
     },
   ],
@@ -667,7 +667,7 @@ export const INITIAL_CHAT_MESSAGES = [
       receiptId: '#R-004',
       storeName: 'Kedai Bahan Kek Sri Muda',
       date: '30 Nov 2026',
-      category: 'Ingredients',
+      category: 'Inventory Cost',
       imageUrl: RECEIPT_INGREDIENTS_IMG,
       lineItems: [
         { name: 'Tepung Gandum (2kg)', amount: 8.5 },
