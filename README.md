@@ -4,7 +4,7 @@
 
 **Snap. Verify. Settle. Track. Grow.**
 
-*A cash-basis ledger, daily baking prep & costing tracker, and verified receipt organizer built for Malaysian home-based cookie and baked-goods micro-sellers.*
+*A cash-basis ledger, daily prep & stock cost tracker, and verified inventory cost receipt organizer built for Malaysian home-based and micro-sellers.*
 
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](#tech-stack)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?logo=typescript&logoColor=white)](#tech-stack)
@@ -88,7 +88,7 @@ Want to show judges the full value in 3 minutes? Follow this exact path after ru
 
 1. **Start on the Business Dashboard (`Dashboard` tab)**
    - Point out the **4 cash-basis cards**: *Money Collected*, *Outstanding / Unpaid*, *Recorded Expenses*, and *Cash After Expenses* (`Money Collected − Recorded Expenses`).
-   - Scroll to **Tomorrow's Prep & Shopping List**: check off a cookie SKU in the Bake Queue and show how ingredient deficits (`Buy +Xg` vs `OK ✓`) are auto-calculated from Friday pickup orders.
+   - Scroll to **Tomorrow's Prep & Restock List**: check off a SKU in the Prep Queue and show how inventory/stock alerts (`Restock +Xg` vs `OK ✓`) are auto-calculated from Friday pickup orders.
    - In **Needs Attention**, click **WhatsApp Remind** to preview the pre-filled polite reminder with DuitNow/TNG details, or click **Mark Paid** to watch the numbers update live—and hit **Undo** on the 5-second toast to show safety!
 
 2. **Switch to `Ask & Record` (`Chat` tab)**
@@ -97,11 +97,11 @@ Want to show judges the full value in 3 minutes? Follow this exact path after ru
      Kak Aina, choc chip - big: 2, dubai chewy: 1, jap i bayar
      ```
      KiraJe detects `"jap i bayar"`, defaults payment status to **Unpaid** for safety, runs deterministic math (`2 × RM32.00 + 1 × RM11.00 = RM75.00 ✓`), and lets you edit before clicking **Save to Cash Book**.
-   - **Test 1-Tap Multimodal Demos:** Switch between the composer's 3 modes (**WhatsApp / Text**, **Import CSV**, **Receipt Photo**) and click **Demo WhatsApp**, **Load Sample Form CSV**, or **Demo Receipt OCR** to preview batch imports and receipt OCR cards.
+   - **Test 1-Tap Multimodal Demos:** Switch between the composer's 3 modes (**WhatsApp / Text**, **Import CSV**, **Inventory Cost Receipt**) and click **Demo WhatsApp**, **Load Sample Form CSV**, or **Demo Inventory Receipt OCR** to preview batch imports and inventory cost receipt OCR cards.
    - **Test Multilingual Q&A:** Click any starter prompt (or type in English, Bahasa Melayu/Manglish, or Chinese—e.g. *"Siapa belum bayar?"* or *"What documents do I need for TEKUN / LHDN Form B?"*).
 
 3. **Inspect the Audit Trail & Export Reports (`Cash Book` tab)**
-   - Filter by **Needs Review** and expand a flagged row to inspect its trust check, raw proof text, or zoom into the attached image—then resolve the discrepancy inline.
+   - Filter by **Inventory Cost** or **Needs Review** and expand a row to inspect its trust check, raw proof text, or zoom into the attached image—then resolve any discrepancy inline.
    - Click **Export Report** in the header to toggle between:
      - **Monthly Cash Flow & Receipt Report** (with a 4-per-page grayscale receipt photo grid for **TEKUN / BSN / AIM**)
      - **Annual Business P&L Summary** (FY 2026 numbers-only summary + receipt index for **LHDN Form B**)

@@ -470,7 +470,7 @@ function CsvBatchConfirmationCard({
   );
 }
 
-// 3. Editable Ingredient Receipt Confirmation Card
+// 3. Editable Inventory Cost Receipt Confirmation Card
 function ReceiptConfirmationCard({
   messageId,
   draft,
@@ -508,7 +508,7 @@ function ReceiptConfirmationCard({
           </button>
         </div>
         <p className="text-sm font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
-          {draft.storeName} · {draft.category}
+          {draft.storeName} · {t.categories[draft.category] || draft.category}
         </p>
         <p className="text-xs font-mono tabular-nums font-bold text-[#722F37] dark:text-[#A63A48]">
           −RM {total.toFixed(2)}
@@ -530,7 +530,7 @@ function ReceiptConfirmationCard({
       <div className="px-4 py-3 bg-[#FAF8F6] dark:bg-[#121113]/60 border-b border-[#E7E2DD] dark:border-[#2E282C] flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
           <Receipt className="w-4 h-4 text-[#722F37] dark:text-[#E2B485]" />
-          <span>Receipt OCR · {draft.receiptId}</span>
+          <span>{t.chat.receiptCardHeader} · {draft.receiptId}</span>
         </span>
         <span className="text-xs font-mono font-bold text-[#2D6A4F] dark:text-[#40916C]">
           RM {computedTotal.toFixed(2)} ✓
@@ -571,9 +571,9 @@ function ReceiptConfirmationCard({
               onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
               className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#121113] text-[#1F1A1C] dark:text-[#F4EFEA] text-xs sm:text-sm font-medium"
             >
-              <option value="Ingredients">Ingredients</option>
-              <option value="Packaging">Packaging</option>
-              <option value="Utilities">Utilities</option>
+              <option value="Inventory Cost">{t.categories['Inventory Cost']}</option>
+              <option value="Packaging">{t.categories.Packaging}</option>
+              <option value="Utilities">{t.categories.Utilities}</option>
             </select>
           </label>
         </div>
@@ -645,8 +645,8 @@ function ReceiptConfirmationCard({
 }
 
 const STARTER_PROMPTS = [
-  "What do I need to bake & buy for Friday's pickup?",
-  'Which cookie gives me the highest profit margin?',
+  "What do I need to prep & restock for Friday's pickup?",
+  'Which SKU gives me the highest profit margin?',
   "Who hasn't paid yet?",
   'What documents do I need for TEKUN / LHDN Form B?',
 ];
@@ -782,7 +782,7 @@ export function ChatTab() {
                     >
                       <img
                         src={msg.imageUrl}
-                        alt={msg.caption || 'Baking supply receipt'}
+                        alt={msg.caption || t.chat.modeReceipt}
                         referrerPolicy="no-referrer"
                         className="w-full h-44 object-cover hover:scale-[1.02] transition-transform"
                       />
