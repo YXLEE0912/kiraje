@@ -604,4 +604,11 @@ export function ExportReportModal() {
                   <strong className="text-[#1F1A1C]">Disclaimer:</strong>{' '}
                   {NON_ADVISORY_DISCLAIMER}
                 </p>
-              </f
+              </footer>
+            </article>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
