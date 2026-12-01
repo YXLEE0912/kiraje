@@ -1,7 +1,7 @@
 export type TabKey = 'dashboard' | 'chat' | 'ledger';
 export type ThemeMode = 'light' | 'dark';
 export type PaymentStatus = 'paid' | 'partial' | 'unpaid';
-export type ExpenseCategory = 'Ingredients' | 'Packaging' | 'Utilities';
+export type ExpenseCategory = 'Inventory Cost' | 'Packaging' | 'Utilities';
 
 export interface OrderLineItem {
   skuId: string;
@@ -92,13 +92,13 @@ export interface ChatMessage {
   sender: 'user' | 'ai';
   timestamp: string;
   kind:
-    | 'text'
-    | 'whatsapp_screenshot'
-    | 'receipt_photo'
-    | 'csv_upload'
-    | 'order_card'
-    | 'csv_batch_card'
-    | 'receipt_card';
+  | 'text'
+  | 'whatsapp_screenshot'
+  | 'receipt_photo'
+  | 'csv_upload'
+  | 'order_card'
+  | 'csv_batch_card'
+  | 'receipt_card';
   text?: string;
   imageUrl?: string;
   caption?: string;

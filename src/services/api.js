@@ -39,7 +39,7 @@ export function computeDashboardSummary(transactions) {
   );
   const needsReviewCount = transactions.filter((t) => t.needsReview).length;
 
-  const expenseBreakdown = ['Ingredients', 'Packaging', 'Utilities'].map((cat) => {
+  const expenseBreakdown = ['Inventory Cost', 'Packaging', 'Utilities'].map((cat) => {
     const amount = expenses
       .filter((e) => e.expenseCategory === cat)
       .reduce((sum, e) => sum + Number(e.totalAmount || 0), 0);
@@ -367,7 +367,7 @@ export function buildReceiptDraft(nextReceiptNumber, customImageUrl = null, cust
     receiptId,
     storeName: 'Kedai Bahan Kek Sri Muda',
     date: '30 Nov 2026',
-    category: 'Ingredients',
+    category: 'Inventory Cost',
     imageUrl: customImageUrl || RECEIPT_INGREDIENTS_IMG,
     lineItems: [
       { name: 'Tepung Gandum (2kg)', amount: 8.5 },
@@ -402,8 +402,8 @@ export function askBusinessAssistant(userQuery, transactions) {
   const topSku = margins[0];
   const topJar = margins.find((m) => m.group === 'jar');
 
-  // 1. Prep & Shopping List Query
-  if (/(bake|prep|buy|shop|friday|ingredient|bakar|beli|esok|jumaat|烤|买|材料|星期五)/i.test(q)) {
+  // 1. Prep & Restock / Supply List Query
+  if (/(bake|prep|buy|shop|restock|stock|inventory|friday|ingredient|bakar|beli|stok|inventori|bekalan|esok|jumaat|烤|买|材料|库存|补货|星期五)/i.test(q)) {
     const queueLines = prep.bakeQueue
       .map((b) => `• ${b.name} × ${b.quantity}`)
       .join('\n');
@@ -414,23 +414,23 @@ export function askBusinessAssistant(userQuery, transactions) {
 
     if (isChinese) {
       return {
-        text: `根据目前星期五取货的 ${prep.activeOrdersCount} 张订单，明天需要烘烤的清单如下：\n\n${queueLines}\n\n需要补货的材料提醒：\n${
-          buyLines || '• 家里库存充足，暂时无需补货！'
+        text: `根据目前星期五取货的 ${prep.activeOrdersCount} 张订单，明天需要准备的清单如下：\n\n${queueLines}\n\n需要补货的库存提醒：\n${
+          buyLines || '• 现有库存充足，暂时无需补货！'
         }`,
         includeDisclaimer: false,
       };
     }
     if (isBmOrManglish) {
       return {
-        text: `Untuk kutipan Jumaat (${prep.activeOrdersCount} tempahan aktif), ini senarai yang perlu dibakar:\n\n${queueLines}\n\nBahan yang perlu dibeli segera:\n${
-          buyLines || '• Semua stok bahan di dapur mencukupi!'
+        text: `Untuk kutipan Jumaat (${prep.activeOrdersCount} tempahan aktif), ini senarai penyediaan mengikut SKU:\n\n${queueLines}\n\nSenarai stok & bekalan yang perlu ditambah segera:\n${
+          buyLines || '• Semua stok inventori mencukupi!'
         }`,
         includeDisclaimer: false,
       };
     }
     return {
-      text: `For Friday’s pickup (${prep.activeOrdersCount} active orders), here is your auto-aggregated bake & shopping list:\n\nBake Queue:\n${queueLines}\n\nShopping Alerts (Low Pantry Stock):\n${
-        buyLines || '• Pantry stock covers all active orders!'
+      text: `For Friday’s pickup (${prep.activeOrdersCount} active orders), here is your auto-aggregated prep & restock list:\n\nPrep Queue:\n${queueLines}\n\nInventory / Stock Alerts (Low Stock):\n${
+        buyLines || '• Current stock covers all active orders!'
       }`,
       includeDisclaimer: false,
     };
@@ -440,13 +440,13 @@ export function askBusinessAssistant(userQuery, transactions) {
   if (/(margin|profit|highest|cost|untung|mahal|murah|利润|成本|赚)/i.test(q)) {
     if (isChinese) {
       return {
-        text: `利润率最高的曲奇是 **${topSku.name}**（售价 RM${topSku.unitPrice.toFixed(
+        text: `利润率最高的产品是 **${topSku.name}**（售价 RM${topSku.unitPrice.toFixed(
           2
-        )}，预估材料成本 RM${topSku.estimatedCost.toFixed(2)}，毛利率 **${
+        )}，预估库存成本 RM${topSku.estimatedCost.toFixed(2)}，毛利率 **${
           topSku.marginPct
         }%**）。\n\n在大罐装系列中，**${topJar.name}** 表现最好：售价 RM${topJar.unitPrice.toFixed(
           2
-        )} | 成本 RM${topJar.estimatedCost.toFixed(2)} | 毛利率 **${topJar.marginPct}%**（每罐毛利 RM${topJar.grossProfit.toFixed(
+        )} | 成本 RM${topJar.estimatedCost.toFixed(2)} | 毛利率 **${topJar.marginPct}%**（每件毛利 RM${topJar.grossProfit.toFixed(
           2
         )}）。`,
         includeDisclaimer: false,
@@ -456,26 +456,26 @@ export function askBusinessAssistant(userQuery, transactions) {
       return {
         text: `SKU dengan margin paling tinggi ialah **${topSku.name}** (Harga RM${topSku.unitPrice.toFixed(
           2
-        )} | Kos bahan RM${topSku.estimatedCost.toFixed(2)} | Margin **${
+        )} | Kos inventori RM${topSku.estimatedCost.toFixed(2)} | Margin **${
           topSku.marginPct
         }%**).\n\nUntuk kategori balang besar, **${topJar.name}** bagi pulangan paling mantap: RM${topJar.unitPrice.toFixed(
           2
-        )} | Kos RM${topJar.estimatedCost.toFixed(2)} | Margin **${topJar.marginPct}%** (+RM${topJar.grossProfit.toFixed(
+        )} | Kos inventori RM${topJar.estimatedCost.toFixed(2)} | Margin **${topJar.marginPct}%** (+RM${topJar.grossProfit.toFixed(
           2
-        )} sebalang).`,
+        )} seunit).`,
         includeDisclaimer: false,
       };
     }
     return {
       text: `Your highest-margin SKU is **${topSku.name}** (Price: RM${topSku.unitPrice.toFixed(
         2
-      )} | Est. Cost: RM${topSku.estimatedCost.toFixed(2)} | Margin: **${
+      )} | Est. Inventory Cost: RM${topSku.estimatedCost.toFixed(2)} | Margin: **${
         topSku.marginPct
-      }%**).\n\nAmong Big Jar cookies, **${topJar.name}** leads at **${
+      }%**).\n\nAmong Big Jar SKUs, **${topJar.name}** leads at **${
         topJar.marginPct
       }%** margin (RM${topJar.unitPrice.toFixed(2)} price − RM${topJar.estimatedCost.toFixed(
         2
-      )} cost = RM${topJar.grossProfit.toFixed(2)} gross profit per jar).`,
+      )} inventory cost = RM${topJar.grossProfit.toFixed(2)} gross profit per unit).`,
       includeDisclaimer: false,
     };
   }
@@ -530,7 +530,7 @@ export function askBusinessAssistant(userQuery, transactions) {
     const netNow = summary.cashAfterExpenses.toFixed(2);
     if (isChinese) {
       return {
-        text: `以下是马来西亚微型烘焙业务准备 **TEKUN / BSN 微型融资** 或 **LHDN Form B** 常见的业务文件清单（仅作文件整理参考）：\n\n1. **每月现金流与收据报告**（可在 Cash Book → Export Report 导出，本月净现金流 RM${netNow}）\n2. **年度业务损益表 (Annual Business P&L Summary)** 与收据索引表（#R-001 起）\n3. **SSM 商业注册证书**（有效副本）与业务银行月结单\n4. **住家烘焙运作照片**与设备报价单（如申请烤箱设备融资）`,
+        text: `以下是马来西亚微型商家准备 **TEKUN / BSN 微型融资** 或 **LHDN Form B** 常见的业务文件清单（仅作文件整理参考）：\n\n1. **每月现金流与收据报告**（可在 Cash Book → Export Report 导出，本月净现金流 RM${netNow}）\n2. **年度业务损益表 (Annual Business P&L Summary)** 与库存成本收据索引表（#R-001 起）\n3. **SSM 商业注册证书**（有效副本）与业务银行月结单\n4. **业务运作照片**与设备报价单（如申请设备融资）`,
         citations: [
           { label: 'TEKUN Nasional Checklist', url: 'https://www.tekun.gov.my' },
           { label: 'LHDN Form B Guide', url: 'https://www.hasil.gov.my' },
@@ -540,7 +540,7 @@ export function askBusinessAssistant(userQuery, transactions) {
     }
     if (isBmOrManglish) {
       return {
-        text: `Untuk persediaan dokumen perniagaan (**TEKUN / BSN Mikro** atau **LHDN Borang B**), ini senarai semak asas daripada buku tunai perniagaan anda (Baki tunai bersih bulan ini: RM${netNow}):\n\n1. **Penyata Aliran Tunai Bulanan & Bukti Resit** (Eksport di tab Buku Tunai → Monthly Cash Flow & Receipt Report)\n2. **Ringkasan Untung Rugi Perniagaan Tahunan (Annual Business P&L)** bersama Indeks Resit (#R-001 dsb.)\n3. **Sijil Pendaftaran SSM aktif** & penyata akaun bank perniagaan (3 bulan)\n4. **Gambar operasi dapur/produk** & sebut harga peralatan jika memohon pembiayaan`,
+        text: `Untuk persediaan dokumen perniagaan (**TEKUN / BSN Mikro** atau **LHDN Borang B**), ini senarai semak asas daripada buku tunai perniagaan anda (Baki tunai bersih bulan ini: RM${netNow}):\n\n1. **Penyata Aliran Tunai Bulanan & Bukti Resit** (Eksport di tab Buku Tunai → Monthly Cash Flow & Receipt Report)\n2. **Ringkasan Untung Rugi Perniagaan Tahunan (Annual Business P&L)** bersama Indeks Resit Kos Inventori (#R-001 dsb.)\n3. **Sijil Pendaftaran SSM aktif** & penyata akaun bank perniagaan (3 bulan)\n4. **Gambar operasi perniagaan/produk** & sebut harga peralatan jika memohon pembiayaan`,
         citations: [
           { label: 'TEKUN Nasional Official', url: 'https://www.tekun.gov.my' },
           { label: 'BSN Mikro Financing', url: 'https://www.bsn.com.my' },
@@ -550,7 +550,7 @@ export function askBusinessAssistant(userQuery, transactions) {
       };
     }
     return {
-      text: `Here is a standard **business document preparation checklist** for micro-financing (TEKUN / BSN / AIM) and annual business filing (LHDN Form B), matched to your live Cash Book (Current Net Cash: RM${netNow}):\n\n1. **Monthly Cash Flow & Receipt Report** — Export from Cash Book with separated Cash Inflows, Unpaid Balances, and compressed receipt proofs.\n2. **Annual Business P&L Summary** — Numbers-only Gross Business Sales minus Allowable Business Expenses + Receipt Index (#R-001 onwards).\n3. **Active SSM Business Registration** & 3-month business bank/eWallet statements.\n4. **Business Operation Photos & Equipment Quotation** (for micro-financing applications).`,
+      text: `Here is a standard **business document preparation checklist** for micro-financing (TEKUN / BSN / AIM) and annual business filing (LHDN Form B), matched to your live Cash Book (Current Net Cash: RM${netNow}):\n\n1. **Monthly Cash Flow & Receipt Report** — Export from Cash Book with separated Cash Inflows, Unpaid Balances, and compressed inventory cost receipt proofs.\n2. **Annual Business P&L Summary** — Numbers-only Gross Business Sales minus Allowable Business Expenses + Receipt Index (#R-001 onwards).\n3. **Active SSM Business Registration** & 3-month business bank/eWallet statements.\n4. **Business Operation Photos & Equipment Quotation** (for micro-financing applications).`,
       citations: [
         { label: 'TEKUN Nasional', url: 'https://www.tekun.gov.my' },
         { label: 'BSN Mikro', url: 'https://www.bsn.com.my' },
@@ -567,11 +567,11 @@ export function askBusinessAssistant(userQuery, transactions) {
         2
       )}**，未收款 **RM${summary.outstanding.toFixed(
         2
-      )}**，已记录材料/包装支出 **RM${summary.recordedExpenses.toFixed(
+      )}**，已记录库存/包装支出 **RM${summary.recordedExpenses.toFixed(
         2
       )}**，净现金 **RM${summary.cashAfterExpenses.toFixed(
         2
-      )}**。\n\n您可以直接粘贴顾客的 WhatsApp 下单文字、导入 Google Form CSV 或上传收据照片。`,
+      )}**。\n\n您可以直接粘贴顾客的 WhatsApp 下单文字、导入 Google Form CSV 或上传库存成本收据照片。`,
       includeDisclaimer: false,
     };
   }
@@ -585,7 +585,7 @@ export function askBusinessAssistant(userQuery, transactions) {
         2
       )}**, Baki Tunai Bersih **RM${summary.cashAfterExpenses.toFixed(
         2
-      )}**.\n\nAnda boleh terus tampal mesej WhatsApp order (contoh: "choc chip - big: 2, jap i bayar"), muat naik CSV Google Form, atau imbas resit bahan.`,
+      )}**.\n\nAnda boleh terus tampal mesej WhatsApp order (contoh: "choc chip - big: 2, jap i bayar"), muat naik CSV Google Form, atau imbas resit kos inventori.`,
       includeDisclaimer: false,
     };
   }
@@ -598,7 +598,7 @@ export function askBusinessAssistant(userQuery, transactions) {
       2
     )}**, Cash After Expenses **RM${summary.cashAfterExpenses.toFixed(
       2
-    )}**.\n\nPaste a WhatsApp order message, import a Google Form CSV, upload a supply receipt, or tap one of the starter prompts below.`,
+    )}**.\n\nPaste a WhatsApp order message, import a Google Form CSV, upload an inventory cost receipt, or tap one of the starter prompts below.`,
     includeDisclaimer: false,
   };
 }
@@ -627,7 +627,7 @@ export function generateCashBookCsv(transactions) {
       t.type === 'sale' ? 'Sale' : 'Expense',
       t.counterparty,
       t.itemSummary,
-      t.expenseCategory || 'Cookie Sales',
+      t.expenseCategory || 'Business Sales',
       Number(t.totalAmount).toFixed(2),
       Number(t.paidAmount).toFixed(2),
       balance.toFixed(2),
@@ -648,3 +648,4 @@ export const DEMO_WHATSAPP_SAMPLE = {
 };
 
 export { NON_ADVISORY_DISCLAIMER };
+

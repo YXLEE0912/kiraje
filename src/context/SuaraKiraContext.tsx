@@ -349,7 +349,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
 
     showToast(
       lang === 'bm'
-        ? `Tempahan ${newTx.counterparty} (RM ${computedTotal.toFixed(2)}) disimpan ke Buku Tunai & Senarai Bakar!`
+        ? `Tempahan ${newTx.counterparty} (RM ${computedTotal.toFixed(2)}) disimpan ke Buku Tunai & Senarai Stok!`
         : `Saved ${newTx.counterparty} (RM ${computedTotal.toFixed(2)}) to Cash Book & Prep List!`
     );
   };
@@ -413,7 +413,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
 
     showToast(
       lang === 'bm'
-        ? `${created.length} tempahan CSV disimpan ke Buku Tunai & Senarai Bakar!`
+        ? `${created.length} tempahan CSV disimpan ke Buku Tunai & Senarai Stok!`
         : `Imported ${created.length} verified CSV orders to Cash Book & Prep List!`
     );
   };
@@ -430,7 +430,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
       month: '2026-11',
       date: draft.date || '30 Nov 2026',
       type: 'expense',
-      counterparty: draft.storeName.trim() || 'Baking Supplier',
+      counterparty: draft.storeName.trim() || 'Inventory Supplier',
       itemSummary: draft.lineItems.map((i) => i.name).join(', '),
       totalAmount: total,
       paidAmount: total,
@@ -438,7 +438,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
       expenseCategory: draft.category,
       needsReview: false,
       inputSource: 'receipt_ocr',
-      inputMethodLabel: `Receipt OCR (${draft.receiptId})`,
+      inputMethodLabel: `Inventory Cost Receipt OCR (${draft.receiptId})`,
       receiptId: draft.receiptId,
       receiptImage: draft.imageUrl,
       lineItems: draft.lineItems,
@@ -459,8 +459,8 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
 
     showToast(
       lang === 'bm'
-        ? `Resit ${draft.receiptId} (RM ${total.toFixed(2)}) disimpan ke Buku Tunai!`
-        : `Saved receipt ${draft.receiptId} (RM ${total.toFixed(2)}) to Cash Book!`
+        ? `Resit Kos Inventori ${draft.receiptId} (RM ${total.toFixed(2)}) disimpan ke Buku Tunai!`
+        : `Saved Inventory Cost Receipt ${draft.receiptId} (RM ${total.toFixed(2)}) to Cash Book!`
     );
   };
 
@@ -510,7 +510,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
       /\?|^(what|which|who|how|berapa|siapa|apa|mana|怎么|多少|谁|什么|哪些)/i.test(
         trimmed
       ) ||
-      /(tekun|bsn|lhdn|form b|margin|profit|bake|prep|unpaid|belum bayar|document|dokumen|利润|贷款|报税|烤)/i.test(
+      /(tekun|bsn|lhdn|form b|margin|profit|bake|prep|restock|stock|inventory|inventori|stok|bekalan|unpaid|belum bayar|document|dokumen|利润|贷款|报税|烤|库存|补货)/i.test(
         trimmed
       );
 
@@ -595,7 +595,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
         sender: 'ai',
         timestamp: ts,
         kind: 'text',
-        text: 'No valid cookie order rows were found in that CSV. Expected columns: Timestamp, Customer Alias, Cookie SKUs & Sizes, Pickup Slot, Payment Method, Proof Link.',
+        text: 'No valid order rows were found in that CSV. Expected columns: Timestamp, Customer Alias, Product SKUs & Sizes, Pickup Slot, Payment Method, Proof Link.',
       };
       setChatMessages((prev) => [...prev, userMsg, errReply]);
       return;
@@ -692,3 +692,4 @@ export function useSuaraKira() {
   }
   return ctx;
 }
+

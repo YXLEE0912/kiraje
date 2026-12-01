@@ -14,7 +14,13 @@ import {
 import { useSuaraKira } from '../context/SuaraKiraContext';
 import { Transaction } from '../types/finance';
 
-type LedgerFilter = 'all' | 'sale' | 'expense' | 'unpaid' | 'review';
+type LedgerFilter =
+  | 'all'
+  | 'sale'
+  | 'expense'
+  | 'inventory'
+  | 'unpaid'
+  | 'review';
 
 function formatRM(val: number): string {
   return `RM ${val.toLocaleString('en-MY', {
@@ -44,35 +50,34 @@ function AuditRow({
   const statusText = tx.needsReview
     ? t.ledger.statusReview
     : tx.paymentStatus === 'paid'
-    ? t.ledger.statusPaid
-    : tx.paymentStatus === 'partial'
-    ? t.ledger.statusPartial
-    : t.ledger.statusUnpaid;
+      ? t.ledger.statusPaid
+      : tx.paymentStatus === 'partial'
+        ? t.ledger.statusPartial
+        : t.ledger.statusUnpaid;
 
   const statusTone = tx.needsReview
     ? 'text-[#B45309] dark:text-[#E08E45]'
     : tx.paymentStatus === 'paid'
-    ? 'text-[#2D6A4F] dark:text-[#40916C]'
-    : 'text-[#B45309] dark:text-[#E08E45]';
+      ? 'text-[#2D6A4F] dark:text-[#40916C]'
+      : 'text-[#B45309] dark:text-[#E08E45]';
 
   const SourceIcon =
     tx.inputSource === 'receipt_ocr'
       ? Camera
       : tx.inputSource === 'csv_import'
-      ? FileSpreadsheet
-      : ImageIcon;
+        ? FileSpreadsheet
+        : ImageIcon;
 
   const proofImg = tx.receiptImage || tx.proofImage || null;
 
   return (
     <div
-      className={`bg-white dark:bg-[#1C191C] rounded-2xl border transition-colors ${
-        tx.needsReview
+      className={`bg-white dark:bg-[#1C191C] rounded-2xl border transition-colors ${tx.needsReview
           ? 'border-[#B45309]/50 dark:border-[#E08E45]/50'
           : isExpanded
-          ? 'border-[#722F37]/50 dark:border-[#A63A48]/60'
-          : 'border-[#E7E2DD] dark:border-[#2E282C]'
-      }`}
+            ? 'border-[#722F37]/50 dark:border-[#A63A48]/60'
+            : 'border-[#E7E2DD] dark:border-[#2E282C]'
+        }`}
     >
       {/* Clickable Summary Row */}
       <button
@@ -111,7 +116,9 @@ function AuditRow({
             {tx.expenseCategory && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{tx.expenseCategory}</span>
+                <span className="font-semibold text-[#722F37] dark:text-[#E2B485]">
+                  {t.categories[tx.expenseCategory] || tx.expenseCategory}
+                </span>
               </>
             )}
           </div>
@@ -120,11 +127,10 @@ function AuditRow({
         <div className="flex items-center gap-2.5 shrink-0">
           <div className="text-right">
             <p
-              className={`text-sm sm:text-base font-bold font-mono tabular-nums whitespace-nowrap ${
-                isSale
+              className={`text-sm sm:text-base font-bold font-mono tabular-nums whitespace-nowrap ${isSale
                   ? 'text-[#2D6A4F] dark:text-[#40916C]'
                   : 'text-[#722F37] dark:text-[#A63A48]'
-              }`}
+                }`}
             >
               {isSale ? '+' : '−'}
               {formatRM(tx.totalAmount)}
@@ -136,9 +142,8 @@ function AuditRow({
             )}
           </div>
           <ChevronDown
-            className={`w-4 h-4 text-[#6B5E62] dark:text-[#A89CA0] transition-transform duration-200 ${
-              isExpanded ? 'rotate-180 text-[#722F37] dark:text-[#E2B485]' : ''
-            }`}
+            className={`w-4 h-4 text-[#6B5E62] dark:text-[#A89CA0] transition-transform duration-200 ${isExpanded ? 'rotate-180 text-[#722F37] dark:text-[#E2B485]' : ''
+              }`}
           />
         </div>
       </button>
@@ -321,6 +326,8 @@ export function LedgerTab() {
   const filtered = transactions.filter((tx) => {
     if (filter === 'sale' && tx.type !== 'sale') return false;
     if (filter === 'expense' && tx.type !== 'expense') return false;
+    if (filter === 'inventory' && tx.expenseCategory !== 'Inventory Cost')
+      return false;
     if (
       filter === 'unpaid' &&
       !(tx.type === 'sale' && tx.totalAmount - tx.paidAmount > 0.005)
@@ -334,11 +341,21 @@ export function LedgerTab() {
       return (
         tx.counterparty.toLowerCase().includes(q) ||
         tx.itemSummary.toLowerCase().includes(q) ||
+        (tx.expenseCategory &&
+          (
+            t.categories[tx.expenseCategory] || tx.expenseCategory
+          )
+            .toLowerCase()
+            .includes(q)) ||
         (tx.receiptId && tx.receiptId.toLowerCase().includes(q))
       );
     }
     return true;
   });
+
+  const inventoryCostCount = transactions.filter(
+    (tx) => tx.expenseCategory === 'Inventory Cost'
+  ).length;
 
   const filters: { key: LedgerFilter; label: string; count: number }[] = [
     { key: 'all', label: t.ledger.filters.all, count: summary.totalCount },
@@ -347,6 +364,11 @@ export function LedgerTab() {
       key: 'expense',
       label: t.ledger.filters.expense,
       count: summary.expensesCount,
+    },
+    {
+      key: 'inventory',
+      label: t.ledger.filters.inventory,
+      count: inventoryCostCount,
     },
     {
       key: 'unpaid',
@@ -402,13 +424,12 @@ export function LedgerTab() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setFilter(f.key)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer border ${
-                  active
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer border ${active
                     ? f.key === 'review'
                       ? 'bg-[#B45309] dark:bg-[#E08E45] text-white border-transparent'
                       : 'bg-[#722F37] dark:bg-[#A63A48] text-white border-transparent'
                     : 'bg-white dark:bg-[#1C191C] text-[#6B5E62] dark:text-[#A89CA0] border-[#E7E2DD] dark:border-[#2E282C] hover:text-[#1F1A1C] dark:hover:text-[#F4EFEA]'
-                }`}
+                  }`}
               >
                 {f.label} ({f.count})
               </button>

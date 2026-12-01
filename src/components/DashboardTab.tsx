@@ -6,11 +6,11 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
-  ChefHat,
+  ClipboardList,
   Clock,
   MessageSquare,
+  Package,
   Plus,
-  ShoppingBasket,
   Wallet,
 } from 'lucide-react';
 import { useSuaraKira } from '../context/SuaraKiraContext';
@@ -159,14 +159,14 @@ export function DashboardTab() {
         </div>
       </section>
 
-      {/* Primary Operational Row: Tomorrow's Prep & Shopping List + Needs Attention */}
+      {/* Primary Operational Row: Tomorrow's Prep & Restock List + Needs Attention */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Tomorrow's Prep & Shopping List Card (Core Daily Value) */}
+        {/* Tomorrow's Prep & Restock List Card (Core Daily Value) */}
         <section className="xl:col-span-7 bg-white dark:bg-[#1C191C] rounded-2xl border border-[#E7E2DD] dark:border-[#2E282C] p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#D4A373]/20 dark:bg-[#E2B485]/15 text-[#8A5A2B] dark:text-[#E2B485] flex items-center justify-center shrink-0">
-                <ChefHat className="w-5 h-5" />
+                <ClipboardList className="w-5 h-5" />
               </div>
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
@@ -189,7 +189,7 @@ export function DashboardTab() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
-            {/* Bake Queue by SKU & Size */}
+            {/* Prep Queue by SKU & Size */}
             <div className="space-y-3">
               <p className="text-xs font-bold text-[#6B5E62] dark:text-[#A89CA0]">
                 {t.dashboard.bakeQueue}
@@ -233,10 +233,10 @@ export function DashboardTab() {
               </div>
             </div>
 
-            {/* Calculated Required Ingredients & Shopping Alerts */}
+            {/* Calculated Required Stock & Inventory Alerts */}
             <div className="space-y-3">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#6B5E62] dark:text-[#A89CA0]">
-                <ShoppingBasket className="w-3.5 h-3.5" />
+                <Package className="w-3.5 h-3.5" />
                 <span>{t.dashboard.ingredientsNeeded}</span>
               </div>
               <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C] max-h-[290px] overflow-y-auto pr-1">
@@ -250,19 +250,20 @@ export function DashboardTab() {
                         {ing.label}
                       </p>
                       <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] font-mono tabular-nums">
-                        Need {ing.required}
-                        {ing.unit} · Pantry {ing.inPantry}
+                        {t.dashboard.needLabel} {ing.required}
+                        {ing.unit} · {t.dashboard.stockLabel} {ing.inPantry}
                         {ing.unit}
                       </p>
                     </div>
                     {ing.needsShopping ? (
                       <span className="font-mono tabular-nums font-bold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
-                        Buy +{ing.deficit}
+                        {t.dashboard.restockPrefix}
+                        {ing.deficit}
                         {ing.unit}
                       </span>
                     ) : (
                       <span className="font-semibold text-[#2D6A4F] dark:text-[#40916C] whitespace-nowrap shrink-0">
-                        OK ✓
+                        {t.dashboard.okLabel}
                       </span>
                     )}
                   </div>
@@ -378,7 +379,7 @@ export function DashboardTab() {
         </section>
       </div>
 
-      {/* Auto Recipe Costing & Margin Snapshot */}
+      {/* Auto Unit Costing & Margin Snapshot */}
       <section className="bg-white dark:bg-[#1C191C] rounded-2xl border border-[#E7E2DD] dark:border-[#2E282C] p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -392,7 +393,7 @@ export function DashboardTab() {
 
           <div
             role="tablist"
-            aria-label="Filter cookie SKUs"
+            aria-label="Filter product SKUs"
             className="inline-flex items-center p-1 rounded-xl bg-[#FAF8F6] dark:bg-[#121113] border border-[#E7E2DD] dark:border-[#2E282C] self-start sm:self-auto"
           >
             {(

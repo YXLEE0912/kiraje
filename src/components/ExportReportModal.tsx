@@ -43,9 +43,9 @@ export function ExportReportModal() {
   // Annual Business P&L calculations (Current Nov + Jan-Oct YTD)
   const annualGrossSales =
     historicalYtd.grossBusinessSalesPriorMonths + summary.moneyCollected;
-  const currentIng =
-    summary.expenseBreakdown.find((c) => c.category === 'Ingredients')?.amount ||
-    0;
+  const currentInv =
+    summary.expenseBreakdown.find((c) => c.category === 'Inventory Cost')
+      ?.amount || 0;
   const currentPack =
     summary.expenseBreakdown.find((c) => c.category === 'Packaging')?.amount ||
     0;
@@ -53,14 +53,14 @@ export function ExportReportModal() {
     summary.expenseBreakdown.find((c) => c.category === 'Utilities')?.amount ||
     0;
 
-  const annualIngredients =
-    historicalYtd.expensesPriorMonths.Ingredients + currentIng;
+  const annualInventoryCost =
+    historicalYtd.expensesPriorMonths['Inventory Cost'] + currentInv;
   const annualPackaging =
     historicalYtd.expensesPriorMonths.Packaging + currentPack;
   const annualUtilities =
     historicalYtd.expensesPriorMonths.Utilities + currentUtil;
   const annualAllowableExpenses =
-    annualIngredients + annualPackaging + annualUtilities;
+    annualInventoryCost + annualPackaging + annualUtilities;
   const statutoryBusinessProfit = annualGrossSales - annualAllowableExpenses;
 
   const annualReceiptIndex = [
@@ -68,7 +68,7 @@ export function ExportReportModal() {
       receiptId: t.receiptId || '#R-000',
       date: t.date,
       store: t.counterparty,
-      category: t.expenseCategory || 'Ingredients',
+      category: t.expenseCategory || 'Inventory Cost',
       amount: t.totalAmount,
     })),
     ...historicalYtd.priorReceipts,
@@ -294,7 +294,7 @@ export function ExportReportModal() {
                     </tr>
                     <tr>
                       <td className="py-2.5 pr-4 font-sans text-[#1F1A1C]">
-                        Paid Cookie Orders (DuitNow QR, TNG eWallet &amp; Deposits Collected)
+                        Paid Customer Orders (DuitNow QR, TNG eWallet &amp; Deposits Collected)
                       </td>
                       <td className="py-2.5 pl-4 text-right font-bold text-[#2D6A4F]">
                         {fmt(summary.moneyCollected)}
@@ -309,7 +309,9 @@ export function ExportReportModal() {
                     {summary.expenseBreakdown.map((cat) => (
                       <tr key={cat.category}>
                         <td className="py-2 pr-4 pl-3 font-sans text-[#6B5E62]">
-                          {cat.category}
+                          {cat.category === 'Inventory Cost'
+                            ? 'Inventory Cost Receipts'
+                            : cat.category}
                         </td>
                         <td className="py-2 pl-4 text-right text-[#1F1A1C]">
                           {fmt(cat.amount)}
@@ -402,7 +404,7 @@ export function ExportReportModal() {
                       RECEIPT APPENDIX · PAGE 2 OF 2
                     </p>
                     <h3 className="text-lg font-extrabold text-[#1F1A1C]">
-                      Compressed Grayscale Receipt Proofs (4-per-Page WhatsApp-Ready Grid)
+                      Compressed Grayscale Inventory Cost &amp; Expense Receipt Proofs (4-per-Page WhatsApp-Ready Grid)
                     </h3>
                   </div>
                   <span className="text-xs font-mono text-[#6B5E62]">
@@ -506,15 +508,15 @@ export function ExportReportModal() {
                   </tr>
                   <tr>
                     <td className="py-2 pr-4 pl-3 font-sans text-[#6B5E62]">
-                      Baking Ingredients &amp; Raw Materials
+                      Inventory Cost Receipts &amp; Stock Purchases
                     </td>
                     <td className="py-2 pl-4 text-right text-[#1F1A1C]">
-                      {fmt(annualIngredients)}
+                      {fmt(annualInventoryCost)}
                     </td>
                   </tr>
                   <tr>
                     <td className="py-2 pr-4 pl-3 font-sans text-[#6B5E62]">
-                      Packaging, Jars &amp; Labeling
+                      Packaging, Containers &amp; Labeling
                     </td>
                     <td className="py-2 pl-4 text-right text-[#1F1A1C]">
                       {fmt(annualPackaging)}
@@ -522,7 +524,7 @@ export function ExportReportModal() {
                   </tr>
                   <tr>
                     <td className="py-2 pr-4 pl-3 font-sans text-[#6B5E62]">
-                      Dedicated Baking Utilities &amp; Gas
+                      Dedicated Business Utilities &amp; Supplies
                     </td>
                     <td className="py-2 pl-4 text-right text-[#1F1A1C]">
                       {fmt(annualUtilities)}
@@ -552,7 +554,7 @@ export function ExportReportModal() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-[#1F1A1C]">
-                    Receipt Index Table (Digital Proofs Archived Separately)
+                    Inventory Cost &amp; Expense Receipt Index (Digital Proofs Archived Separately)
                   </h4>
                   <span className="text-[11px] text-[#6B5E62]">
                     No images embedded · Instant lightweight print
@@ -609,4 +611,4 @@ export function ExportReportModal() {
       </div>
     </div>
   );
-}
+}
