@@ -9,6 +9,27 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+from app.services import ilmu_client as ic  # noqa: E402
+
+
+class _StubIlmu:
+    """Default ILMU stub: no test hits the real API unless it installs its own override."""
+
+    def chat_json(self, system, user_text, images=None, model=None):
+        return {
+            "customer": "Customer B",
+            "pickupSlot": "Friday 12PM–3PM",
+            "paymentStatus": "unpaid",
+            "items": [{"skuId": "choc-chip-big", "name": "Chocolate Chip [Big]",
+                       "quantity": 2, "unitPrice": 32}],
+            "cuePhrase": "jap i bayar",
+        }
+
+    def ocr_text(self, image_bytes, mime):
+        return ""
+
+
+app.dependency_overrides[ic.get_ilmu_client] = lambda: _StubIlmu()
 
 
 @pytest.fixture(scope="session")

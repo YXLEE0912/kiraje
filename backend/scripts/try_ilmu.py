@@ -17,45 +17,14 @@ from app.config import settings  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 from app.schemas import OrderDraft, ReceiptDraft  # noqa: E402
 from app.services.ilmu_client import IlmuClient  # noqa: E402
+from app.services.ilmu_parser import build_chat_system  # noqa: E402
+from app.services.ilmu_parser import build_order_draft as _parser_build  # noqa: E402
 
 SAMPLES = BACKEND / "scripts" / "samples"
 SLEEP_SECONDS = 3  # ~20 req/min max, well under the 60/min limit
 
-# ------------------------------------------------------------------ prompts
-
-CHAT_SYSTEM = """You extract bakery order drafts from WhatsApp conversations.
-The conversation may be given as pasted text OR as a screenshot (image).
-Lines/messages authored by "Seller" are the seller; all others are the customer.
-
-Return ONLY a JSON object with exactly these keys:
-{
-  "customer": string,             // customer name/alias only, never a phone number
-  "pickupDate": string | null,    // ISO date (YYYY-MM-DD) if a pickup/delivery date is mentioned, else null
-  "pickupSlot": string,           // pickup slot or "" if none mentioned
-  "items": [                      // ordered items
-    {"skuId": string,             // kebab-case id, e.g. "choc-chip-big"
-     "name": string,              // product name including [Size] if known, e.g. "Chocolate Chip [Big]"
-     "quantity": integer,
-     "unitPrice": number,         // price per unit in RM as stated by the seller
-     "size": string               // "Big" | "Medium" | "Small" | "" if unknown
-    }
-  ],
-  "paymentStatus": "paid" | "partial" | "unpaid",
-  "cuePhrase": string | null      // the literal customer/seller message that signals payment status
-}
-
-Payment-status rules (STRICT):
-- The SELLER stating a total price is NOT a payment. Never treat it as paid.
-- Agreeing a payment METHOD (e.g. "you wanna pay by tng?" "yes", "tng付款吗" "是的") WITHOUT
-  confirmation that the transfer happened means UNPAID.
-- Only mark "paid" if the customer explicitly confirms having paid/transferred/sent money
-  (e.g. "dah bayar", "paid already", "刚刚转了", receipt shared).
-- "jap i bayar" / "wait i pay" / "等下给" means the customer WILL pay later: UNPAID.
-
-Language: chats may be English, Malay (BM), Manglish or Chinese (mixed). Items and sizes
-may appear in either side's messages; prices are authoritative from the seller's messages
-in the conversation. NEVER take a price from a menu image; only from chat messages.
-Do NOT compute totals; the calling program computes them."""
+# The chat prompt lives in app/services/ilmu_parser.py (one prompt, shared with the
+# real endpoint). This script only adds the receipt prompt.
 
 RECEIPT_SYSTEM = """You extract expense drafts from shop receipts (Malaysian suppliers).
 Return ONLY a JSON object with exactly these keys:
@@ -117,41 +86,33 @@ def name_matches(expected: str, got: str) -> bool:
         drop = {"cookie", "cookies", "the", "size"}
         words = s.replace(",", " ").split()
         return {"choc" if w.startswith("choc") else w for w in words if w not in drop}
-    return norm(expected) & norm(got) == norm(expected) or norm(expected) == norm(got)
+    e, g = norm(expected), norm(got)
+    # tolerate 1 OCR typo per name (e.g. "biscott" vs "biscoff")
+    return e <= g or (len(e - g) == 1 and any(_close(w, g) for w in e - g))
+
+
+def _close(word: str, candidates: set[str]) -> bool:
+    for c in candidates:
+        if abs(len(c) - len(word)) <= 1 and _lev(word, c) <= 2:
+            return True
+    return False
+
+
+def _lev(a: str, b: str) -> int:
+    if not a or not b:
+        return len(a) + len(b)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
 
 
 def build_order_draft(parsed: dict, input_source: str, raw_text: str, stated_total: float | None) -> OrderDraft:
-    """Validate with the contract schema; Python recomputes all totals."""
-    draft = OrderDraft(
-        customer=parsed.get("customer", ""),
-        pickupSlot=parsed.get("pickupSlot") or "",
-        paymentStatus=parsed.get("paymentStatus", "unpaid"),
-        paidAmount=0 if parsed.get("paymentStatus", "unpaid") != "paid" else (parsed.get("total") or 0),
-        inputSource=input_source,
-        rawProofText=raw_text[:500],
-        items=[
-            {"skuId": it.get("skuId", ""),
-             "name": it.get("name", ""),
-             "quantity": it["quantity"],
-             "unitPrice": it["unitPrice"]}
-            for it in parsed.get("items", [])
-        ],
-        cuePhrase=parsed.get("cuePhrase"),
-        pickupDate=parsed.get("pickupDate"),
-    )
-    # review reason if seller's stated total differs from Python's recomputed total
-    reasons = list(draft.review_reasons or [])
-    if stated_total is not None and abs(draft.total - stated_total) > 0.01:
-        reasons.append(f"seller stated total RM{stated_total} != computed RM{draft.total}")
-    draft.review_reasons = reasons
-    return draft
-
-
-def find_stated_total(text: str) -> float | None:
-    """Last 'total ... RMnn' in seller text (simple regex, Python-side check)."""
-    import re
-    matches = re.findall(r"total\s*(?:=|:)?\s*rm?\s*(\d+(?:\.\d+)?)", text, re.IGNORECASE)
-    return float(matches[-1]) if matches else None
+    """Delegate to the parser's shared builder (catalogue-less smoke test)."""
+    return _parser_build(parsed, raw_text, input_source, products=())
 
 
 # ------------------------------------------------------------------ comparison
@@ -189,12 +150,12 @@ def run_chat(client: IlmuClient, path: Path, input_source: str):
     else:
         text = "Extract the order from this chat screenshot."
         images = [(path.read_bytes(), mime_for(path))]
-    stated_total = find_stated_total(text) if input_source == "whatsapp_text" else None
     t0 = time.perf_counter()
-    parsed = client.chat_json(CHAT_SYSTEM, text, images=images, model=settings.ilmu_vision_model if images else settings.ilmu_model)
+    parsed = client.chat_json(build_chat_system([]), text, images=images,
+                              model=settings.ilmu_vision_model if images else settings.ilmu_model)
     elapsed = time.perf_counter() - t0
     try:
-        draft = build_order_draft(parsed, input_source, text, stated_total)
+        draft = build_order_draft(parsed, input_source, text, None)
         valid, errors = True, []
     except Exception as exc:  # ValidationError etc.
         draft, valid, errors = None, False, [str(exc)]
