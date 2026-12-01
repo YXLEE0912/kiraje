@@ -7,6 +7,7 @@ from app.main import app
 from app.services import ilmu_client as ic
 from app.services.ilmu_client import IlmuClient, IlmuQuotaError, IlmuResponseError
 from app.services.ilmu_parser import build_order_draft
+from tests.conftest import _StubIlmu
 
 CATALOG = [  # pretend products table
     {"sku_id": "choc-chip-big", "name": "Chocolate Chip [Big]", "variant": "Big", "unit_price": 32.0},
@@ -42,7 +43,8 @@ def override_ilmu():
         app.dependency_overrides[ic.get_ilmu_client] = lambda: fake
         return fake
     yield _install
-    app.dependency_overrides.pop(ic.get_ilmu_client, None)
+    # restore conftest's default stub (a plain pop would expose the real client)
+    app.dependency_overrides[ic.get_ilmu_client] = lambda: _StubIlmu()
 
 
 def post(client, **kw):

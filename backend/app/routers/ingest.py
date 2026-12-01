@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as BaseUploadFile
 
 from app.db import get_db
-from app.models import Product
+from app.models import Ingredient, Product, Receipt
 from app.schemas import OrderDraft, ReceiptDraft
 from app.services.ilmu_client import IlmuQuotaError, get_ilmu_client
-from app.services.ilmu_parser import extract_order
-from app import stubs
+from app.services.ilmu_parser import IlmuNoItems, extract_order, extract_receipt
+from app.services.thumbnail import receipt_thumbnail
 
 logger = logging.getLogger("kiraje.ingest")
 
@@ -147,7 +147,40 @@ async def ingest_whatsapp(
 async def ingest_receipt(
     image: Annotated[UploadFile, File()],
     file_name: Annotated[str | None, Form(alias="fileName")] = None,
+    ilmu=Depends(get_ilmu_client),
+    db: Session = Depends(get_db),
 ):
-    await _read_image(image)  # 415 before any ILMU call (stub below does no OCR yet)
-    # STUB — replace: OCR/ILMU, thumbnail, server-issued receiptId
-    return stubs.RECEIPT_DRAFT
+    image_bytes, mime = await _read_image(image)  # 415 before any ILMU call
+    image_url = receipt_thumbnail(image_bytes)  # only the compressed form survives
+
+    try:
+        ingredients = list(db.query(Ingredient).all())
+    except Exception:  # empty/unseeded ingredients table must not break extraction
+        ingredients = []
+
+    try:
+        draft = extract_receipt(ilmu, image_bytes, mime, _next_receipt_id(db), ingredients,
+                                image_url=image_url)
+    except IlmuQuotaError as exc:
+        _log_ilmu_failure("/api/ingest/receipt", exc)
+        raise HTTPException(503, "ilmu_quota_exhausted") from None
+    except IlmuNoItems:
+        # vision + OCR fallback both produced nothing usable (mirrors the WhatsApp 422)
+        raise HTTPException(422, "no_items_found") from None
+    except Exception as exc:  # IlmuResponseError, openai.* — never leak a raw stack trace
+        _log_ilmu_failure("/api/ingest/receipt", exc)
+        raise HTTPException(502, "ilmu_extraction_failed") from None
+    del image_bytes  # original discarded after extraction; only the thumbnail remains
+    return draft
+
+
+def _next_receipt_id(db: Session) -> str:
+    """#R-001-style id; max()+1 on the receipts table (empty table -> #R-001)."""
+    try:
+        last = db.query(Receipt.id).order_by(Receipt.id.desc()).first()
+    except Exception:  # unseeded/missing table: fall back to a timestamp-based id
+        return "#R-001"
+    if not last or not last[0]:
+        return "#R-001"
+    digits = "".join(ch for ch in last[0] if ch.isdigit())
+    return f"#R-{int(digits or 0) + 1:03d}"

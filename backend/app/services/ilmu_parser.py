@@ -1,10 +1,10 @@
 # OWNER: Person A
-"""WhatsApp chat -> OrderDraft extraction via ILMU.
+"""WhatsApp chat -> OrderDraft and receipt image -> ReceiptDraft extraction via ILMU.
 
-One chat-extraction prompt, shared by POST /api/ingest/whatsapp and scripts/try_ilmu.py.
-All money maths (line totals, totals, price precedence) happens here in Python;
-the LLM only extracts fields. Prices come from the seller's chat messages,
-never from a menu image.
+One chat-extraction prompt and one receipt-extraction prompt, shared by the ingest
+endpoints and scripts/try_ilmu.py. All money maths (line totals, totals, price
+precedence, sum-vs-printed-total checks) happens here in Python; the LLM only
+extracts fields. Prices come from the seller's chat messages, never a menu image.
 """
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import re
 from collections.abc import Sequence
 
 from app.config import settings
-from app.schemas import OrderDraft, OrderLineItem
-from app.services.ilmu_client import IlmuClient
+from app.schemas import OrderDraft, OrderLineItem, ReceiptDraft, ReceiptLineItem
+from app.services.ilmu_client import IlmuClient, IlmuResponseError
 
 _TOTAL_RE = re.compile(r"total\s*(?:=|:)?\s*rm?\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
 
@@ -181,3 +181,168 @@ except ImportError:
     def verify_order(draft: OrderDraft) -> OrderDraft:
         # TODO: app/services/trust.py (Person B) not implemented yet — no-op fallback.
         return draft
+
+
+# ============================================================== receipt extraction
+
+RECEIPT_SYSTEM_TEMPLATE = """You extract expense drafts from Malaysian shop receipts
+(hardcopy or thermal-printed). The input is either a photo/scan of the receipt or
+OCR text transcribed from it.
+
+Ingredients table — map each receipt line's product to ONE of these entries by its
+`key` when the shorthand clearly refers to it (keep the receipt's raw text as
+`rawName`), and report the quantity in the table's base unit when the receipt states
+or implies one:
+{ingredients}
+
+Worked examples:
+- "TPG GANDUM 1KG" (flour, key flour_g)      -> rawName "TPG GANDUM 1KG", key "flour_g", qty 1000, unit "g"
+- "BUTTERCUP 250G" (butter, key butter_g)    -> rawName "BUTTERCUP 250G", key "butter_g", qty 250, unit "g"
+- "COKLAT CHIP 500G" (choc, key dark_choc_g) -> rawName "COKLAT CHIP 500G", key "dark_choc_g", qty 500, unit "g"
+- "KOTAK 10 PCS" (no match in table)         -> rawName "KOTAK 10 PCS", key "", qty 10, unit "pcs"
+- "SUSU TIN" (no size stated)                -> rawName "SUSU TIN", key "", qty null, unit ""
+Match on the item, not the brand: "BUTTERCUP", "TERUS/Margarin" and "Anchor butter"
+are all butter. If unsure whether a line is an ingredient, set key to "".
+
+Return ONLY a JSON object with exactly these keys:
+{{
+  "storeName": string,            // supplier/shop name as printed
+  "date": string | null,          // date as printed, e.g. "25/11/2026" or "25 Nov 2026"; null if unreadable
+  "category": "Ingredients" | "Packaging" | "Utilities",
+  "lineItems": [
+    {{"rawName": string,          // line text exactly as printed
+      "key": string,              // ingredient key from the table above, or "" when no match
+      "qty": number | null,       // quantity in the table's base unit when stated/implied; else null
+      "unit": string,             // "g" | "ml" | "pcs" | "" — the unit used for qty
+      "amount": number            // the line's price in RM as printed
+    }}
+  ],
+  "printedTotal": number | null   // grand total printed on the receipt; null if unreadable
+}}
+
+Rules (STRICT):
+- Transcribe line items exactly as printed: one entry per priced line, never merge lines.
+- Skip subtotals, GST/SST, rounding and the grand total line — those are NOT line items.
+- qty is the PACKAGE amount in the table's base unit (a "1KG" flour bag is 1000 g),
+  not the number of packages.
+- Do NOT sum anything; the calling program computes the sum and compares it to
+  printedTotal itself.
+- language: receipts may be Malay, English or mixed; store names and item text stay
+  as printed."""
+
+
+def build_receipt_system(ingredients: Sequence) -> str:
+    if ingredients:
+        table = "\n".join(
+            f'- key: "{ing.key}" | label: "{ing.label}" | base unit: {ing.unit}'
+            for ing in ingredients
+        )
+    else:
+        table = "(empty — no ingredient table available; set every key to \"\")"
+    return RECEIPT_SYSTEM_TEMPLATE.replace("{ingredients}", table)
+
+
+def build_receipt_draft(
+    parsed: dict,
+    receipt_id: str,
+    ingredients: Sequence = (),
+    image_url: str | None = None,
+) -> ReceiptDraft:
+    """Turn the LLM's fields into a ReceiptDraft. Python normalises line items against
+    the ingredient table, sums every amount and compares with the printed total;
+    the model's numbers are never trusted for maths."""
+    ing_by_key = {i.key: i for i in ingredients}
+    reasons: list[str] = []
+    lines: list[ReceiptLineItem] = []
+    for it in parsed.get("lineItems", []):
+        raw = (it.get("rawName") or it.get("name") or "").strip()
+        if not raw or not isinstance(it.get("amount"), (int, float)):
+            continue  # unparseable line: skip rather than crash the whole draft
+        key = (it.get("key") or "").strip()
+        if key in ing_by_key:
+            name = ing_by_key[key].label
+        elif not ing_by_key:
+            name = raw  # no table to normalise against: keep the printed text
+        else:
+            name = raw
+            reasons.append(f"unknown ingredient: {raw}")
+        amount = float(it["amount"])
+        if amount < 0:
+            continue
+        lines.append(ReceiptLineItem(name=name, amount=amount))
+
+    if not lines:
+        raise IlmuNoItems("receipt parse produced no line items")
+
+    stated = parsed.get("printedTotal")
+    stated = float(stated) if isinstance(stated, (int, float)) else None
+    total = round(sum(l.amount for l in lines), 2)
+    math_verified = True
+    if stated is not None and abs(total - stated) > 0.01:
+        reasons.append(f"line items sum RM{total:.2f} does not match printed total RM{stated:.2f}")
+        math_verified = False
+    if stated is None:
+        reasons.append("printed total missing or unreadable")
+        math_verified = False
+    if not (parsed.get("date") or "").strip():
+        reasons.append("date missing or unreadable")
+
+    category = parsed.get("category") or "Ingredients"
+    if category not in ("Ingredients", "Packaging", "Utilities"):
+        category = "Ingredients"
+
+    return ReceiptDraft(
+        receipt_id=receipt_id,
+        store_name=(parsed.get("storeName") or "").strip() or "Unknown Supplier",
+        date=(parsed.get("date") or "").strip(),
+        category=category,
+        image_url=image_url,
+        line_items=lines,
+        needs_review=bool(reasons),
+        review_reasons=reasons,
+        math_verified=math_verified,
+    )
+
+
+class IlmuNoItems(ValueError):
+    """Extraction succeeded but produced no usable line items (triggers the OCR fallback)."""
+
+
+def extract_receipt(
+    client: IlmuClient,
+    image_bytes: bytes,
+    mime: str,
+    receipt_id: str,
+    ingredients: Sequence = (),
+    image_url: str | None = None,
+) -> ReceiptDraft:
+    """RECEIPT_MODE=vision (default): image -> ILMU_VISION_MODEL with JSON mode.
+    If the vision parse is invalid or yields no line items, retry once through the
+    OCR path (ocr_text -> ILMU_MODEL) before giving up."""
+    mode = (settings.receipt_mode or "vision").strip().lower()
+    if mode == "ocr":
+        return _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, ingredients, image_url)
+    try:
+        return _extract_receipt_via_vision(client, image_bytes, mime, receipt_id, ingredients, image_url)
+    except (IlmuNoItems, IlmuResponseError):
+        return _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, ingredients, image_url)
+
+
+def _extract_receipt_via_vision(client, image_bytes, mime, receipt_id, ingredients, image_url):
+    parsed = client.chat_json(
+        build_receipt_system(ingredients),
+        "Extract this receipt.",
+        images=[(image_bytes, mime)],
+        model=settings.ilmu_vision_model,
+    )
+    return build_receipt_draft(parsed, receipt_id, ingredients, image_url)
+
+
+def _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, ingredients, image_url):
+    text = client.ocr_text(image_bytes, mime)
+    parsed = client.chat_json(
+        build_receipt_system(ingredients),
+        f"Extract this receipt from OCR text:\n{text}",
+        model=settings.ilmu_model,
+    )
+    return build_receipt_draft(parsed, receipt_id, ingredients, image_url)

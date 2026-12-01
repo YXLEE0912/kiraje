@@ -7,3 +7,4 @@ httpx==0.29.0
 python-multipart==0.0.34
 pytest==9.2.0
 openai==1.108.0
+pillow==11.3.0  # receipt thumbnails: grayscale + compress before storage
