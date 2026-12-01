@@ -2,6 +2,7 @@
 *.db
 *.db-wal
 *.db-shm
+tmp_data/
 __pycache__/
 .venv/
 .pytest_cache/

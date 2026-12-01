@@ -40,7 +40,9 @@ def test_all_contract_routes_registered(client):
 
 
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok", "db": "ok"}
+    body = client.get("/health").json()
+    assert body["status"] == "ok" and body["db"] == "ok"
+    assert body["version"] and "dbPath" in body and body["dbPath"]  # no secrets, path only
 
 
 def test_bootstrap_and_summary(client):

@@ -1,10 +1,24 @@
 from collections.abc import Iterator
+from pathlib import Path
+from urllib.parse import urlparse
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 
+
+def _ensure_dirs() -> None:
+    """Create DATA_DIR and the SQLite file's parent dir so a first boot on an
+    empty /data volume works (create_all would otherwise fail)."""
+    Path(settings.data_dir).mkdir(parents=True, exist_ok=True)
+    if settings.database_url.startswith("sqlite:///"):
+        path = settings.database_url.removeprefix("sqlite:///")
+        if path and path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+
+
+_ensure_dirs()
 _sqlite = settings.database_url.startswith("sqlite")
 engine = create_engine(
     settings.database_url, connect_args={"check_same_thread": False} if _sqlite else {}
