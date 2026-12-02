@@ -193,7 +193,9 @@ def test_assistant(client):
 
 def test_exports(client):
     r = client.get("/api/export/csv")
-    assert r.headers["content-type"].startswith("text/csv") and r.text.startswith('"Transaction ID"')
+    assert r.headers["content-type"].startswith("text/csv")
+    # 2 Dec contract change (A approved): export writes utf-8-sig BOM for Excel
+    assert r.text.startswith("\ufeff\"Transaction ID\"")
     assert len(r.text.splitlines()[0].split(",")) == 12
     r = client.get("/api/export/pdf?period=weekly")
     assert r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
