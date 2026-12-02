@@ -1,5 +1,17 @@
 # Deploying the KiraJe backend to Railway
 
+> **v2 (reseller model) migration — REQUIRED once, after the v2 deploy.** The live
+> SQLite DB still has the v1 tables (`recipes`, `recipe_ingredients`, `ingredients`);
+> `create_all` never alters existing tables, so the new `stock_items` table and the
+> `products.stock_item_id` column will not appear on their own. After the first v2
+> deploy, run once in the Railway shell (service → **Settings → Railway Shell**):
+> ```
+> python scripts/reset_db.py --recreate --confirm
+> ```
+> It drops EVERY table and recreates the schema from `app/models.py` — **all rows are
+> lost, including products and the seller profile**, so re-seed afterwards. It prints
+> the dropped tables and refuses to run without `--confirm`.
+
 Click-by-click guide for the first deploy, using the Railway dashboard only (no CLI).
 
 > **One replica only.** SQLite lives on a volume, so the service must run exactly one
@@ -88,7 +100,7 @@ so you can prove which commit is live.
 
 ## Wipe test data before the real user starts
 
-After testing, clear all transactions and receipts (products, recipes, ingredients and
+After testing, clear all transactions and receipts (products, stock items and
 the seller profile are KEPT) via the Railway shell:
 
 16. Service → **Settings** → **Railway Shell** (or the terminal icon on the service) →
@@ -98,3 +110,4 @@ the seller profile are KEPT) via the Railway shell:
     ```
     It prints row counts before/after and refuses to run without `--confirm`.
     Locally: `.venv/Scripts/python.exe scripts/reset_db.py --confirm`.
+    Full schema rebuild (v2 migration): add `--recreate` — see the note at the top.

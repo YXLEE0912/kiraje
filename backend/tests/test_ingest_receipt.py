@@ -165,27 +165,31 @@ def test_missing_date_flagged(client, override_ilmu):
 
 def test_unknown_ingredient_flagged(client, override_ilmu):
     from app.db import SessionLocal
-    from app.models import Ingredient as IngredientRow
+    from app.models import StockItem as StockItemRow
 
     s = SessionLocal()
-    s.merge(IngredientRow(key="flour_g", label="Tepung Gandum", unit="g"))
+    s.merge(StockItemRow(id="jar-small", name="Jar Small", aliases=["Small", "S"],
+                         estimated_cost=8.0, stock_qty=6.0, reorder_at=6.0))
     s.commit()
     s.close()
     try:
         fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
-            {"rawName": "TEPUNG GANDUM 1KG", "key": "flour_g", "qty": 1000, "unit": "g", "amount": 8.5},
+            {"rawName": "Small", "key": "jar-small", "qty": 10, "unit": "pcs", "amount": 80.0},
             {"rawName": "KOTAK 10 PCS", "key": "", "qty": 10, "unit": "pcs", "amount": 5.0},
-        ], printedTotal=13.5))
+        ], printedTotal=85.0))
         override_ilmu(fake)
         r = post_receipt(client)
         body = r.json()
         assert body["needsReview"]
         assert any("unknown ingredient" in reason for reason in body["reviewReasons"])
-        assert body["lineItems"][1]["name"] == "KOTAK 10 PCS"  # raw name kept
-        assert body["lineItems"][0]["name"] == "Tepung Gandum"  # matched -> normalised label
+        assert body["lineItems"][1]["name"] == "KOTAK 10 PCS"  # raw name kept, no stockItemId
+        assert body["lineItems"][1]["stockItemId"] is None
+        assert body["lineItems"][0]["name"] == "Jar Small"  # matched -> normalised name
+        assert body["lineItems"][0]["stockItemId"] == "jar-small"
+        assert body["lineItems"][0]["quantity"] == 10 and body["lineItems"][0]["unitPrice"] == 8.0
     finally:  # restore the empty-table state other tests rely on
         s = SessionLocal()
-        s.query(IngredientRow).filter(IngredientRow.key == "flour_g").delete()
+        s.query(StockItemRow).filter(StockItemRow.id == "jar-small").delete()
         s.commit()
         s.close()
 

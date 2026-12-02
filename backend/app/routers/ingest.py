@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as BaseUploadFile
 
 from app.db import get_db
-from app.models import Ingredient, Product, Receipt
+from app.models import Product, Receipt, StockItem
 from app.schemas import OrderDraft, ReceiptDraft
 from app.services.ilmu_client import IlmuQuotaError, get_ilmu_client
 from app.services.ilmu_parser import IlmuNoItems, extract_order, extract_receipt
@@ -154,12 +154,12 @@ async def ingest_receipt(
     image_url = receipt_thumbnail(image_bytes)  # only the compressed form survives
 
     try:
-        ingredients = list(db.query(Ingredient).all())
-    except Exception:  # empty/unseeded ingredients table must not break extraction
-        ingredients = []
+        stock_items = list(db.query(StockItem).all())
+    except Exception:  # empty/unseeded stock_items table must not break extraction
+        stock_items = []
 
     try:
-        draft = extract_receipt(ilmu, image_bytes, mime, _next_receipt_id(db), ingredients,
+        draft = extract_receipt(ilmu, image_bytes, mime, _next_receipt_id(db), stock_items,
                                 image_url=image_url)
     except IlmuQuotaError as exc:
         _log_ilmu_failure("/api/ingest/receipt", exc)

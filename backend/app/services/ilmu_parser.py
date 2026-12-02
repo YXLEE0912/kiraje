@@ -208,7 +208,8 @@ Return ONLY a JSON object with exactly these keys:
 {{
   "storeName": string,            // supplier/shop name as printed
   "date": string | null,          // date as printed, e.g. "25/11/2026" or "25 Nov 2026"; null if unreadable
-  "category": "Ingredients" | "Packaging" | "Utilities",
+  "category": "Inventory" | "Ingredients" | "Packaging" | "Utilities",
+              // "Inventory" (buying finished stock to resell) is the normal case
   "lineItems": [
     {{"rawName": string,          // line text exactly as printed
       "key": string,              // ingredient key from the table above, or "" when no match
@@ -232,13 +233,21 @@ Rules (STRICT):
 
 
 def build_receipt_system(ingredients: Sequence) -> str:
+    def _attr(obj, *names):
+        for n in names:
+            v = getattr(obj, n, None)
+            if v is not None:
+                return v
+        return None
+
     if ingredients:
         table = "\n".join(
-            f'- key: "{ing.key}" | label: "{ing.label}" | base unit: {ing.unit}'
-            for ing in ingredients
+            f'- key: "{_attr(i, "key", "id")}" | label: "{_attr(i, "label", "name")}"'
+            + (f' | aliases: {", ".join(_attr(i, "aliases") or [])}' if _attr(i, "aliases") else "")
+            for i in ingredients
         )
     else:
-        table = "(empty — no ingredient table available; set every key to \"\")"
+        table = "(empty — no stock table available; set every key to \"\")"
     return RECEIPT_SYSTEM_TEMPLATE.replace("{ingredients}", table)
 
 
@@ -249,9 +258,21 @@ def build_receipt_draft(
     image_url: str | None = None,
 ) -> ReceiptDraft:
     """Turn the LLM's fields into a ReceiptDraft. Python normalises line items against
-    the ingredient table, sums every amount and compares with the printed total;
-    the model's numbers are never trusted for maths."""
-    ing_by_key = {i.key: i for i in ingredients}
+    the stock-item table, sums every amount and compares with the printed total;
+    the model's numbers are never trusted for maths.
+
+    v2: `ingredients` is a sequence of StockItem-like rows (attributes used:
+    id/key, name/label, aliases). LLM `key` maps to stockItemId; `qty` to quantity.
+    The full reseller rework of this parser happens in the next step — this keeps
+    the v1 shape working against the v2 schema."""
+    def _attr(obj, *names):
+        for n in names:
+            v = getattr(obj, n, None)
+            if v is not None:
+                return v
+        return None
+
+    ing_by_key = {_attr(i, "key", "id"): i for i in ingredients if _attr(i, "key", "id")}
     reasons: list[str] = []
     lines: list[ReceiptLineItem] = []
     for it in parsed.get("lineItems", []):
@@ -259,8 +280,9 @@ def build_receipt_draft(
         if not raw or not isinstance(it.get("amount"), (int, float)):
             continue  # unparseable line: skip rather than crash the whole draft
         key = (it.get("key") or "").strip()
-        if key in ing_by_key:
-            name = ing_by_key[key].label
+        matched = ing_by_key.get(key)
+        if matched is not None:
+            name = _attr(matched, "label", "name") or raw
         elif not ing_by_key:
             name = raw  # no table to normalise against: keep the printed text
         else:
@@ -269,7 +291,12 @@ def build_receipt_draft(
         amount = float(it["amount"])
         if amount < 0:
             continue
-        lines.append(ReceiptLineItem(name=name, amount=amount))
+        qty = it.get("qty")
+        qty = float(qty) if isinstance(qty, (int, float)) and qty > 0 else None
+        unit_price = round(amount / qty, 2) if qty else None
+        lines.append(ReceiptLineItem(name=name, amount=amount,
+                                     stock_item_id=_attr(matched, "key", "id") if matched else None,
+                                     quantity=qty, unit_price=unit_price))
 
     if not lines:
         raise IlmuNoItems("receipt parse produced no line items")
@@ -287,9 +314,10 @@ def build_receipt_draft(
     if not (parsed.get("date") or "").strip():
         reasons.append("date missing or unreadable")
 
-    category = parsed.get("category") or "Ingredients"
-    if category not in ("Ingredients", "Packaging", "Utilities"):
-        category = "Ingredients"
+    # v2: "Inventory" is the default for supplier receipts (reseller buys finished stock)
+    category = parsed.get("category") or "Inventory"
+    if category not in ("Ingredients", "Packaging", "Utilities", "Inventory"):
+        category = "Inventory"
 
     return ReceiptDraft(
         receipt_id=receipt_id,
@@ -298,6 +326,7 @@ def build_receipt_draft(
         category=category,
         image_url=image_url,
         line_items=lines,
+        receipt_no=(parsed.get("receiptNo") or "").strip() or None,
         needs_review=bool(reasons),
         review_reasons=reasons,
         math_verified=math_verified,

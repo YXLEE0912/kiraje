@@ -1,15 +1,18 @@
 {
   "receiptId": "#R-005",
-  "storeName": "Kedai Bahan Kek Demo",
+  "receiptNo": "INV-2026-11-0842",
+  "storeName": "Kedai Kek Supplier Demo",
   "date": "30 Nov 2026",
-  "category": "Ingredients",
+  "category": "Inventory",
   "imageUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
   "lineItems": [
-    {"name": "Tepung Gandum (2kg)", "amount": 8.5},
-    {"name": "Buttercup (250g)", "amount": 12.0},
-    {"name": "Dark Chocolate Chips (100g)", "amount": 15.0}
+    {"name": "Small", "stockItemId": "jar-small", "quantity": 10, "unitPrice": 8.0, "amount": 80.0},
+    {"name": "Medium", "stockItemId": "jar-medium", "quantity": 6, "unitPrice": 18.0, "amount": 108.0},
+    {"name": "Large", "stockItemId": "jar-large", "quantity": 3, "unitPrice": 27.0, "amount": 81.0},
+    {"name": "Soft cookies", "stockItemId": "soft-cookie", "quantity": 20, "unitPrice": 4.0, "amount": 80.0},
+    {"name": "Dubai chewy", "stockItemId": "dubai-chewy", "quantity": 5, "unitPrice": 8.0, "amount": 40.0}
   ],
-  "total": 35.5,
+  "total": 389.0,
   "needsReview": false,
   "reviewReasons": [],
   "mathVerified": true,

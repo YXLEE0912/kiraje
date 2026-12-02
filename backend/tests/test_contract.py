@@ -79,6 +79,60 @@ def test_bootstrap_and_summary(client):
     s.SummaryResponse.model_validate(client.get("/api/summary").json())
 
 
+# ---------------------------------------------------------------- v2 (reseller model)
+
+def test_summary_inventory_block(client):
+    """v2: prep keeps the v1 shape with empty contents; inventory replaces it."""
+    body = s.SummaryResponse.model_validate(client.get("/api/summary").json())
+    inv = body.inventory
+    # deprecated prep: v1 structure, empty lists, zero counts (current frontend must not crash)
+    assert body.prep.model_dump(by_alias=True) == {
+        "activeOrdersCount": 0, "bakeQueue": [], "shoppingList": [], "shoppingAlertsCount": 0}
+    assert inv.bake_queue == [] and inv.shopping_list == []  # deprecated: empty lists
+    ids = {si.stock_item_id for si in inv.stock_items}
+    assert {"jar-small", "jar-medium", "jar-large", "soft-cookie", "dubai-chewy"} == ids
+    # supplier bills by size: Medium RM18 buy price, matches the reseller example
+    med = next(si for si in inv.stock_items if si.stock_item_id == "jar-medium")
+    assert med.estimated_cost == 18.0 and med.low_stock  # qty 2 <= reorderAt 4
+    # totalStockValue = sum(stockQty * estimatedCost)
+    assert inv.total_stock_value == round(
+        sum(si.stock_qty * si.estimated_cost for si in inv.stock_items), 2)
+    assert all(si.low_stock for si in inv.low_stock)
+    # margins per product: unitPrice - stock item's estimatedCost
+    marg = next(m for m in body.margins if m.sku_id == "choc-chip-med")
+    assert marg.estimated_cost == 18.0 and marg.stock_item_id == "jar-medium"
+    assert marg.gross_profit == round(marg.unit_price - 18.0, 2)
+
+
+def test_bootstrap_stock_items_and_catalog(client):
+    """v2: bootstrap exposes stockItems; products point at them; pantryMeta is empty."""
+    body = client.get("/api/bootstrap").json()
+    assert body["pantryMeta"] == {}  # deprecated: always empty
+    stock = {si["stockItemId"]: si for si in body["stockItems"]}
+    assert "jar-medium" in stock and stock["jar-medium"]["estimatedCost"] == 18.0
+    assert stock["jar-large"]["aliases"] and "Big" in stock["jar-large"]["aliases"]  # Large = Big
+    for sku in body["cookieCatalog"]:
+        assert sku["stockItemId"] in stock  # every product resells a stock item
+        assert sku["ingredients"] == {}  # deprecated: always empty
+
+
+def test_receipt_draft_v2_line_fields(client):
+    """v2: receipt lines carry stockItemId/quantity/unitPrice; category gains Inventory."""
+    data = json.loads((FIXTURES / "receipt_draft.json").read_text(encoding="utf-8"))
+    d = s.ReceiptDraft.model_validate(data)
+    li = d.line_items[1]  # "Medium" line
+    assert li.stock_item_id == "jar-medium" and li.quantity == 6 and li.unit_price == 18.0
+    assert d.receipt_no == "INV-2026-11-0842"
+    assert d.category == "Inventory"
+    assert d.total == 389.0  # sum(amount) recomputed
+
+
+def test_expense_category_inventory_default():
+    """v2: 'Inventory' is a valid category (the default for supplier receipts)."""
+    assert s.ReceiptDraft.model_validate(json.loads(
+        (FIXTURES / "receipt_draft.json").read_text(encoding="utf-8"))).category == "Inventory"
+
+
 def test_ingest_whatsapp(client):
     r = client.post("/api/ingest/whatsapp", data={"rawText": "choc chip - big: 2, jap i bayar"})
     assert r.status_code == 200
