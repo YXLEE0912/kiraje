@@ -126,6 +126,8 @@ class ReceiptDraft(Camel):
     math_verified: bool = False
     # v2 (additive)
     receipt_no: str | None = None  # supplier invoice number as printed, null if absent
+    suggested_date: str | None = None  # date sanity: current-year date when the printed one is >1 year off
+    computed_total: float | None = None  # Python line sum, set only when it differs from the printed total
 
     @model_validator(mode="after")
     def _calc(self):

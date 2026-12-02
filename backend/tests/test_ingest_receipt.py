@@ -319,6 +319,82 @@ def test_buyer_field_not_used_as_supplier(client, override_ilmu, clean_stock):
         assert "Ooughat" not in str(body.get(field, ""))
 
 
+# ---------------------------------------------------------------- receipt hardening
+
+def test_date_sanity_flagged_with_suggestion(client, override_ilmu, clean_stock):
+    """The real receipt_01 misread: 13/11/2016 is kept, flagged, and gets a
+    suggestedDate (same day/month, current year) when that lands in the last 12 months."""
+    fake = FakeIlmu(vision_result=receipt_parse(date="13/11/2016"))
+    override_ilmu(fake)
+    body = post_receipt(client).json()
+    assert body["date"] == "13 Nov 2016"  # original kept
+    assert any("check date: 13/11/2016 looks unlikely" in r for r in body["reviewReasons"])
+    from datetime import date
+    from app.services.ilmu_parser import _date_sanity
+    exp, _ = _date_sanity("13/11/2016")  # run-date dependent; assert the wiring
+    assert body["suggestedDate"] == exp
+
+
+def test_date_sanity_helper_semantics():
+    """Unit tests on _date_sanity with fixed todays (semantics, not wiring)."""
+    from datetime import date
+    from app.services.ilmu_parser import _date_sanity
+    # >1yr past, current-year swap already passed -> suggestion
+    assert _date_sanity("13/11/2016", today=date(2026, 12, 3)) == ("13 Nov 2026", "check date: 13/11/2016 looks unlikely")
+    # >1yr past, but that day/month hasn't occurred yet this year -> no suggestion
+    assert _date_sanity("25/12/2016", today=date(2026, 12, 3)) == (None, "check date: 25/12/2016 looks unlikely")
+    # >1yr future, current-year swap already passed -> suggestion (year was misread)
+    assert _date_sanity("01/01/2099", today=date(2026, 12, 3)) == ("1 Jan 2026", "check date: 01/01/2099 looks unlikely")
+    # >1yr future, swap still in the future -> no suggestion
+    assert _date_sanity("31/12/2099", today=date(2026, 12, 3)) == (None, "check date: 31/12/2099 looks unlikely")
+    # within the last 12 months (incl. exactly 366 days): untouched
+    assert _date_sanity("13/12/2025", today=date(2026, 12, 3)) == (None, None)
+    assert _date_sanity("02/12/2025", today=date(2026, 12, 3)) == (None, None)
+
+
+def test_fuzzy_match_above_threshold(client, override_ilmu, clean_stock):
+    """No exact match but difflib >= 0.75: stockItemId set + 'please confirm' reason."""
+    seed_stock([("soft-cookie", "Soft Cookie", ["Soft", "Soft Cookie", "Soft Cookies", "SC"])])
+    fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
+        {"rawName": "Soft (ooties", "quantity": 6, "unitPrice": 4, "amount": 24, "unclear": False},
+    ], printedTotal=24))
+    override_ilmu(fake)
+    body = post_receipt(client).json()
+    li = body["lineItems"][0]
+    assert li["stockItemId"] == "soft-cookie"
+    assert any(r.startswith("matched 'Soft (ooties' to Soft Cookie, please confirm")
+               for r in body["reviewReasons"])
+    assert not any("unknown item" in x for x in body["reviewReasons"])
+
+
+def test_fuzzy_match_below_threshold_unmatched(client, override_ilmu, clean_stock):
+    """difflib < 0.75: stays unmatched with the unknown-item reason."""
+    seed_stock([("jar-small", "Jar Small", ["Small", "S", "Sm"])])
+    fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
+        {"rawName": "KOTAK 10 PCS", "quantity": 10, "unitPrice": 0.5, "amount": 5, "unclear": False},
+    ], printedTotal=5))
+    override_ilmu(fake)
+    body = post_receipt(client).json()
+    assert body["lineItems"][0]["stockItemId"] is None
+    assert any("unknown item: KOTAK 10 PCS" in r for r in body["reviewReasons"])
+
+
+def test_computed_total_returned_on_mismatch(client, override_ilmu, clean_stock):
+    """Sum != printed: response carries computedTotal (the Python sum) for a one-tap fix."""
+    fake = FakeIlmu(vision_result=receipt_parse(printedTotal=160.0))  # lines sum 152
+    override_ilmu(fake)
+    body = post_receipt(client).json()
+    assert body["computedTotal"] == 152
+    assert body["total"] == 152  # sum kept; printed total never overwrites it
+
+
+def test_computed_total_absent_when_matching(client, override_ilmu, clean_stock):
+    """Sum == printed total: computedTotal stays null (nothing to resolve)."""
+    fake = FakeIlmu(vision_result=receipt_parse())  # 152 == 152
+    override_ilmu(fake)
+    assert post_receipt(client).json()["computedTotal"] is None
+
+
 # ---------------------------------------------------------------- errors
 
 def test_quota_error_503(client, override_ilmu):

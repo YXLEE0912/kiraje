@@ -29,7 +29,7 @@ STOCK_ITEMS = [
               estimated_cost=18.0, stock_qty=2.0, reorder_at=4.0),
     StockItem(stock_item_id="jar-large", name="Jar Large", aliases=["Large", "Big", "L", "B"],
               estimated_cost=27.0, stock_qty=5.0, reorder_at=3.0),
-    StockItem(stock_item_id="soft-cookie", name="Soft Cookie", aliases=["Soft", "Soft Cookie", "SC"],
+    StockItem(stock_item_id="soft-cookie", name="Soft Cookie", aliases=["Soft", "Soft Cookie", "Soft Cookies", "SC"],
               estimated_cost=4.0, stock_qty=20.0, reorder_at=10.0),
     StockItem(stock_item_id="dubai-chewy", name="Dubai Chewy", aliases=["Dubai", "Dubai Chewy", "Dubai Chwey"],
               estimated_cost=8.0, stock_qty=8.0, reorder_at=5.0),

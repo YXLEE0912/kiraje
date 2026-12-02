@@ -22,6 +22,7 @@ item). Margin per product = `unitPrice − stockItem.estimatedCost`.
 - `CatalogSku` / `SkuMargin` add `stockItemId`; `ingredients` is **deprecated** (always `{}`).
 
 - **New read endpoints (owner B):** `GET /api/orders` and `GET /api/receipts` — filtered, paginated ledger reads returning full `Transaction` objects (sales / receipt-backed expenses respectively). No frontend mocks are replaced; they are new sources for the Ledger tab.
+- **Receipt hardening (additive):** `ReceiptDraft.suggestedDate` — when the parsed date is >1 year in the past/future it is kept and flagged `"check date: <date> looks unlikely"`, with `suggestedDate` (same day/month, current year) set when that lands within the last 12 months. `ReceiptDraft.computedTotal` — the Python line sum, returned only when it differs from the printed total, so the UI can offer "use RM<sum>?". Fuzzy stock matching: a rawName with no exact name/alias match but difflib ratio >= 0.75 gets the `stockItemId` plus review reason `"matched '<rawName>' to <name>, please confirm"`; below 0.75 stays `null` + `"unknown item: <rawName>"`.
 
 **v1 — initial contract** (WhatsApp/CSV/receipt ingest, server-issued ids, weekly export).
 
@@ -207,6 +208,13 @@ The supplier bills by size: `lineItems[].stockItemId` is matched against `stock_
 by the parser (null while unmatched — those lines never change stock and keep the
 receipt in `needsReview`). `quantity`/`unitPrice` are the buy quantity and per-unit
 price; `amount` is the printed line price and `total = Σ amount` (Python-recomputed).
+Optional hardening fields (null unless a check fired): `suggestedDate` (date >1 year
+off → kept + flagged, suggestion = same day/month with the current year when that
+lands within 12 months), `computedTotal` (the Python `Σ amount`, present only when it
+differs from the printed total — offer "use RM<computedTotal>?"). Matching is exact
+on name + aliases first, then difflib (ratio >= 0.75) with a
+`"matched '<rawName>' to <name>, please confirm"` reason; below 0.75 the line stays
+unmatched with `"unknown item: <rawName>"`.
 Errors: `422 {"detail":"no_items_found"}`; `415 {"detail":"unsupported_file_type"}`; `502/503` on ILMU failure.
 
 ### POST /api/ingest/csv

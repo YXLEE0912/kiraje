@@ -249,7 +249,7 @@ def _seeded_stock() -> list[_StockRow]:
         _StockRow("jar-small", "Jar Small", ["Small", "S", "Sm"]),
         _StockRow("jar-medium", "Jar Medium", ["Medium", "M", "Med"]),
         _StockRow("jar-large", "Jar Large", ["Large", "Big", "L", "B"]),
-        _StockRow("soft-cookie", "Soft Cookie", ["Soft", "Soft Cookie", "SC"]),
+        _StockRow("soft-cookie", "Soft Cookie", ["Soft", "Soft Cookie", "Soft Cookies", "SC"]),
         _StockRow("dubai-chewy", "Dubai Chewy", ["Dubai", "Dubai Chewy", "Dubai Chwey"]),
     ]
 

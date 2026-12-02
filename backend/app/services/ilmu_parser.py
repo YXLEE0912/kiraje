@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from datetime import date
+from difflib import SequenceMatcher
 
 from app.config import settings
 from app.schemas import OrderDraft, OrderLineItem, ReceiptDraft, ReceiptLineItem
@@ -262,8 +264,9 @@ _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
 
 
 def _fold(name: str) -> str:
-    """Case/space/plural-insensitive label ("Soft cookies" matches alias "Soft Cookie")."""
-    n = re.sub(r"\s+", " ", name.strip().lower())
+    """Case/space/punctuation/plural-insensitive label ("Soft cookies" ~ "Soft Cookie")."""
+    n = re.sub(r"[^\w\s]", " ", name.strip().lower())
+    n = re.sub(r"\s+", " ", n).strip()
     if n.endswith("s") and not n.endswith("ss"):
         n = n[:-1]
     return n
@@ -276,6 +279,55 @@ def _stock_lookup(stock_items: Sequence) -> dict[str, str]:
         for label in (name, *aliases):
             lookup.setdefault(_fold(label), sid)
     return lookup
+
+
+def _stock_names(stock_items: Sequence) -> dict[str, str]:
+    """stockItemId -> display name (for the fuzzy-match review reason)."""
+    return {sid: name for sid, name, _ in _stock_labels(stock_items)}
+
+
+_FUZZY_THRESHOLD = 0.75
+
+
+def _fuzzy_match(raw: str, lookup: dict[str, str], stock_names: dict[str, str]) -> tuple[str | None, str | None]:
+    """Best difflib match of rawName against every folded name+alias.
+    Returns (stockItemId, matched_label) — (None, None) below the 0.75 threshold."""
+    best_ratio, best_id, best_label = 0.0, None, None
+    raw_f = _fold(raw)
+    if not raw_f:
+        return None, None
+    for label, sid in lookup.items():
+        ratio = SequenceMatcher(None, raw_f, label).ratio()
+        if ratio > best_ratio:
+            best_ratio, best_id, best_label = ratio, sid, label
+    if best_ratio >= _FUZZY_THRESHOLD:
+        return best_id, stock_names.get(best_id, best_id)
+    return None, None
+
+
+def _date_sanity(s: str, today: date | None = None) -> tuple[str | None, str | None]:
+    """Parsed DD/MM/YYYY date (display form) -> (suggestedDate, review reason) when it
+    sits more than 1 year in the past or future. suggestedDate swaps in the current
+    year, but only when that lands within the last 12 months; else None."""
+    m = _DATE_RE.match(s)
+    if not m:
+        return None, None
+    d, month, y = int(m[1]), int(m[2]), int(m[3])
+    try:
+        parsed = date(y, month, d)
+    except ValueError:  # e.g. 31/02 — keep as printed, nothing to suggest
+        return None, None
+    today = today or date.today()
+    if abs((parsed - today).days) <= 366:
+        return None, None
+    suggested = None
+    try:
+        with_current_year = date(today.year, month, d)
+        if 0 <= (today - with_current_year).days <= 366:  # only swaps that already happened
+            suggested = f"{d} {_MONTHS[month - 1]} {today.year}"
+    except ValueError:
+        pass
+    return suggested, f"check date: {s} looks unlikely"
 
 
 def _display_date(s: str) -> str:
@@ -300,6 +352,7 @@ def build_receipt_draft(
     and the sum of amounts against the printed total. The model's numbers are never
     trusted for maths."""
     lookup = _stock_lookup(stock_items)
+    stock_names = _stock_names(stock_items)
     has_catalog = bool(lookup)
     reasons: list[str] = []
     lines: list[ReceiptLineItem] = []
@@ -339,9 +392,17 @@ def build_receipt_draft(
 
         # stockItemId is the only catalogue-dependent field; name stays as printed.
         # An unclear name is flagged as unclear only — not also as "unknown item".
+        # No exact match -> difflib against every name+alias (>= 0.75 matches, flagged).
         stock_id = None if it.get("unclear") is True else (lookup.get(_fold(raw)) if raw else None)
+        fuzzy_reason = None
         if raw and stock_id is None and has_catalog and it.get("unclear") is not True:
-            reasons.append(f"unknown item: {raw}")
+            stock_id, matched_name = _fuzzy_match(raw, lookup, stock_names)
+            if stock_id is not None:
+                fuzzy_reason = f"matched '{raw}' to {matched_name}, please confirm"
+            else:
+                reasons.append(f"unknown item: {raw}")
+        if fuzzy_reason:
+            reasons.append(fuzzy_reason)
 
         lines.append(ReceiptLineItem(name=raw, amount=amount,
                                      stock_item_id=stock_id, quantity=qty, unit_price=unit_price))
@@ -353,14 +414,21 @@ def build_receipt_draft(
     stated = float(stated) if isinstance(stated, (int, float)) else None
     total = round(sum(l.amount for l in lines), 2)
     math_verified = True
+    computed_total: float | None = None
     if stated is not None and abs(total - stated) > 0.01:
         reasons.append(f"line items sum RM{total:.2f} does not match printed total RM{stated:.2f}")
         math_verified = False
+        computed_total = total  # offered so the frontend can suggest "use RM<sum>?"
     if stated is None:
         reasons.append("printed total missing or unreadable")
         math_verified = False
+    suggested_date: str | None = None
     if not (parsed.get("date") or "").strip():
         reasons.append("date missing or unreadable")
+    else:
+        suggested_date, date_reason = _date_sanity((parsed.get("date") or "").strip())
+        if date_reason:
+            reasons.append(date_reason)
 
     # v2: "Inventory" is the default for supplier receipts (reseller buys finished stock)
     category = parsed.get("category") or "Inventory"
@@ -375,6 +443,8 @@ def build_receipt_draft(
         image_url=image_url,
         line_items=lines,
         receipt_no=(parsed.get("receiptNo") or "").strip() or None,
+        suggested_date=suggested_date,
+        computed_total=computed_total,
         needs_review=bool(reasons),
         review_reasons=reasons,
         math_verified=math_verified,
