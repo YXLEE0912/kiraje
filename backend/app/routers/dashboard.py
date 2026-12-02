@@ -137,8 +137,19 @@ def _fallback_summary() -> SummaryResponse:
     return stubs.SUMMARY
 
 
+def _is_unseeded(db: Session) -> bool:
+    """Demo-fallback ONLY for a genuinely unseeded install: no transactions AND
+    no stock items. A seeded production DB (real catalog, empty ledger before
+    the seller's first order) must show its real empty state, not demo data."""
+    tx_count = db.scalar(select(func.count()).select_from(TxRow)) or 0
+    if tx_count > 0:
+        return False
+    stock_count = db.scalar(select(func.count()).select_from(StockItem)) or 0
+    return stock_count == 0
+
+
 def _summary(db: Session) -> SummaryResponse:
-    if db.scalar(select(func.count()).select_from(TxRow)) == 0:
+    if _is_unseeded(db):
         return _fallback_summary()
     rows = _load_transactions(db)
     stock = _stock_items(db)
@@ -153,7 +164,7 @@ def _summary(db: Session) -> SummaryResponse:
 
 @router.get("/bootstrap", response_model=BootstrapResponse)
 def bootstrap(db: Session = Depends(get_db)):
-    if db.scalar(select(func.count()).select_from(TxRow)) == 0:
+    if _is_unseeded(db):
         from app import stubs
         return stubs.BOOTSTRAP
     rows = _load_transactions(db)
