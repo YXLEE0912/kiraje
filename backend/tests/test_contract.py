@@ -18,7 +18,7 @@ EXPECTED_ROUTES = {
     ("POST", "/api/ingest/whatsapp"), ("POST", "/api/ingest/receipt"), ("POST", "/api/ingest/csv"),
     ("POST", "/api/transactions"), ("PATCH", "/api/transactions/{tx_id}"),
     ("POST", "/api/assistant/query"), ("GET", "/api/export/csv"), ("GET", "/api/export/pdf"),
-    ("GET", "/health"),
+    ("GET", "/api/orders"), ("GET", "/api/receipts"), ("GET", "/health"),
 }  # WhatsApp bot webhook is unspecified: intentionally absent.
 
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db, init_db
-from app.routers import assistant, dashboard, export, ingest, ingest_csv, transactions
+from app.routers import assistant, dashboard, export, ingest, ingest_csv, orders, transactions
 
 logger = logging.getLogger("kiraje.startup")
 
@@ -46,7 +46,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (dashboard.router, ingest.router, ingest_csv.router, transactions.router, assistant.router, export.router):
+for r in (dashboard.router, ingest.router, ingest_csv.router, orders.router, transactions.router, assistant.router, export.router):
     app.include_router(r)
 
 

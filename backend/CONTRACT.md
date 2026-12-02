@@ -21,6 +21,8 @@ item). Margin per product = `unitPrice − stockItem.estimatedCost`.
 - `ExpenseCategory` gains `"Inventory"` — the default for supplier receipts.
 - `CatalogSku` / `SkuMargin` add `stockItemId`; `ingredients` is **deprecated** (always `{}`).
 
+- **New read endpoints (owner B):** `GET /api/orders` and `GET /api/receipts` — filtered, paginated ledger reads returning full `Transaction` objects (sales / receipt-backed expenses respectively). No frontend mocks are replaced; they are new sources for the Ledger tab.
+
 **v1 — initial contract** (WhatsApp/CSV/receipt ingest, server-issued ids, weekly export).
 
 ## Frontend changes needed
@@ -62,6 +64,8 @@ Differences from the current mocks. Everything not listed here is unchanged.
 
 | Method | Path | Owner | Replaces (`api.js`) |
 |---|---|---|---|
+| GET | `/api/orders` | B | — (new: filtered ledger reads) |
+| GET | `/api/receipts` | B | — (new: filtered ledger reads) |
 | GET | `/api/bootstrap` | B | `getInitialState` |
 | GET | `/api/summary` | B | `computeDashboardSummary`, `computePrepAndShoppingList`, `computeSkuMargins` |
 | POST | `/api/ingest/whatsapp` | A | `parseWhatsAppOrder` |
@@ -73,6 +77,29 @@ Differences from the current mocks. Everything not listed here is unchanged.
 | GET | `/api/export/csv` | B | `generateCashBookCsv` |
 | GET | `/api/export/pdf?period=weekly` | B | browser print in `ExportReportModal` |
 | POST | `/api/whatsapp/bot` | A | — (new) |
+
+### GET /api/orders
+Sale transactions, newest first. Query params (all optional): `month` (`YYYY-MM`, e.g. `2026-12`), `payment_status` (`paid|partial|unpaid`), `needs_review` (bool), `limit` (1–500, default 100), `offset` (≥0). Response: `Transaction[]`:
+```json
+[{
+  "id": "TX-2026-1201", "month": "2026-12", "date": "1 Dec 2026", "type": "sale", "counterparty": "Customer B",
+  "items": [{"skuId": "choc-chip-med", "name": "Chocolate Chip [Medium]", "quantity": 2, "unitPrice": 23.0, "lineTotal": 46.0}],
+  "itemSummary": "Chocolate Chip [Medium] × 2", "totalAmount": 46.0, "paidAmount": 0.0, "paymentStatus": "unpaid",
+  "pendingDays": 1, "needsReview": false, "inputSource": "whatsapp_text", "inputMethodLabel": "WhatsApp Text Parse"
+}]
+```
+Remaining fields as in `Transaction` (unset optionals are `null`). `pendingDays` is `null` for paid sales.
+
+### GET /api/receipts
+Expense transactions backed by supplier receipts, newest first. Query params (all optional): `month` (`YYYY-MM`), `category` (`Inventory|Ingredients|Packaging|Utilities`), `limit` (1–500, default 100), `offset` (≥0). Response: `Transaction[]`:
+```json
+[{
+  "id": "TX-2026-1202", "type": "expense", "counterparty": "Supplier Demo", "expenseCategory": "Inventory",
+  "receiptId": "#R-001", "totalAmount": 108.0, "paidAmount": 108.0, "paymentStatus": "paid",
+  "lineItems": [{"name": "Medium", "stockItemId": "jar-medium", "quantity": 6.0, "unitPrice": 18.0, "amount": 108.0}]
+}]
+```
+`receiptImage` is the stored compressed thumbnail.
 
 ### GET /api/bootstrap
 Request: none. Response `BootstrapResponse` (`summary` is the `/api/summary` body, abbreviated here):
