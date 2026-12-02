@@ -1,0 +1,127 @@
+# OWNER: Person B — end-to-end receipt save flow: ingest-shaped draft -> POST
+# /api/transactions -> stock bumped, weighted-average buy price, needs_review.
+#
+# Hand-calculated (jar-medium starts at stock 2 @ RM18.00):
+#   save clean fixture:   +20 @ RM12 -> stock 22, cost (2*18 + 20*12)/22 = 12.545
+#   mismatch fixture:     flagged (10*12=120 != 150; lines 275 != total 300)
+#   clean then mismatch:  +10 @ RM12 -> (22*12.545 + 10*12)/32 ≈ 12.409
+import json
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.db import init_db, SessionLocal
+from app.models import (Product, Receipt, ReceiptItem, SellerProfile, StockItem,
+                        Transaction as TxRow, TransactionItem)
+from seed import seed as run_seed
+from app.routers.transactions import router as tx_router
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def make_client() -> TestClient:
+    app = FastAPI()
+    app.include_router(tx_router)
+    return TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _wipe_both_ways():
+    init_db()
+    _clean()
+    yield
+    _clean()
+
+
+def _clean():
+    with SessionLocal() as db:
+        db.query(TransactionItem).delete()
+        db.query(TxRow).delete()
+        db.query(ReceiptItem).delete()
+        db.query(Receipt).delete()
+        db.query(Product).delete()
+        db.query(StockItem).delete()
+        db.query(SellerProfile).delete()
+        db.commit()
+
+
+def _seed_with_stock():
+    init_db()
+    with SessionLocal() as db:
+        run_seed(db)  # jar-medium: stock 2, cost 18.0
+        return db.get(StockItem, "jar-medium")
+
+
+def _post_receipt(client, fixture: str):
+    draft = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+    draft.pop("_comment", None)
+    return client.post("/api/transactions", json={"kind": "receipt", "draft": draft}), draft
+
+
+def test_clean_receipt_bumps_stock_and_averages_cost():
+    _seed_with_stock()
+    c = make_client()
+    r, draft = _post_receipt(c, "inventory_receipt_clean.json")
+    assert r.status_code == 201, r.text
+    tx = r.json()["transactions"][0]
+    assert tx["type"] == "expense" and tx["totalAmount"] == 450.0
+    assert tx["expenseCategory"] == "Inventory" and tx["receiptId"] == "#R-101"
+    assert tx["paymentStatus"] == "paid" and tx["paidAt"]
+
+    with SessionLocal() as db:
+        med = db.get(StockItem, "jar-medium")
+        assert float(med.stock_qty) == 22.0                      # 2 + 20
+        assert float(med.estimated_cost) == round((2 * 18.0 + 20 * 12.0) / 22, 2)  # 12.55
+        sm = db.get(StockItem, "jar-small")
+        assert float(sm.stock_qty) == 21.0                       # 6 + 15
+        receipt = db.get(Receipt, "#R-101")
+        assert receipt is not None and float(receipt.total) == 450.0
+        items = db.query(ReceiptItem).filter_by(receipt_id="#R-101").all()
+        assert len(items) == 3 and all(i.stock_item_id for i in items)
+
+
+def test_mismatch_receipt_flagged_but_still_applies_stock():
+    """A confirmed-with-review receipt saves (seller accepted the flag) —
+    stock still moves; needs_review is recorded on the expense transaction."""
+    _seed_with_stock()
+    c = make_client()
+    r, _ = _post_receipt(c, "inventory_receipt_mismatch.json")
+    assert r.status_code == 201, r.text
+    tx = r.json()["transactions"][0]
+    assert tx["needsReview"] and not tx["mathVerified"]
+    assert any("mismatch" in x for x in tx["reviewReasons"])
+
+    with SessionLocal() as db:
+        med = db.get(StockItem, "jar-medium")
+        assert float(med.stock_qty) == 12.0                      # 2 + 10
+        large = db.get(StockItem, "jar-large")
+        assert float(large.stock_qty) == 10.0                    # 5 + 5
+        row = db.get(TxRow, tx["id"])
+        assert row.needs_review
+
+
+def test_duplicate_receipt_id_409():
+    _seed_with_stock()
+    c = make_client()
+    r, _ = _post_receipt(c, "inventory_receipt_clean.json")
+    assert r.status_code == 201
+    r2, _ = _post_receipt(c, "inventory_receipt_clean.json")
+    assert r2.status_code == 409 and r2.json()["detail"] == "receipt_already_saved"
+
+
+def test_unmatched_stock_item_saved_as_null_not_500():
+    _seed_with_stock()
+    c = make_client()
+    draft = json.loads((FIXTURES / "inventory_receipt_clean.json").read_text(encoding="utf-8"))
+    draft.pop("_comment", None)
+    draft["lineItems"][0]["stockItemId"] = "jar-does-not-exist"
+    r = c.post("/api/transactions", json={"kind": "receipt", "draft": draft})
+    assert r.status_code == 201, r.text
+    with SessionLocal() as db:
+        items = db.query(ReceiptItem).filter_by(receipt_id="#R-101").all()
+        first = next(i for i in items if i.name == "Medium")
+        assert first.stock_item_id is None                       # FK-safe, flagged for nothing
+        med = db.get(StockItem, "jar-medium")
+        assert float(med.stock_qty) == 2.0                       # untouched — no bump for unknown id

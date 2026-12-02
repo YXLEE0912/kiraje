@@ -1,0 +1,18 @@
+{
+  "_comment": "DEMO fixture — inventory receipt with a qty × unitPrice ≠ amount mismatch on line 1 (trust.py must flag needsReview + clear mathVerified) and a lines-vs-total mismatch too.",
+  "receiptId": "#R-102",
+  "receiptNo": "INV-2026-12-0002",
+  "storeName": "Cookie Wholesale Demo Sdn Bhd",
+  "date": "1 Dec 2026",
+  "category": "Inventory",
+  "imageUrl": null,
+  "lineItems": [
+    {"name": "Medium", "stockItemId": "jar-medium", "quantity": 10, "unitPrice": 12.0, "amount": 150.0},
+    {"name": "Large", "stockItemId": "jar-large", "quantity": 5, "unitPrice": 25.0, "amount": 125.0}
+  ],
+  "total": 300.0,
+  "needsReview": false,
+  "reviewReasons": [],
+  "mathVerified": true,
+  "status": "pending"
+}
