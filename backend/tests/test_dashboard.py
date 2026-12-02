@@ -107,3 +107,33 @@ def test_dashboard_empty_db_falls_back_to_demo():
     assert b["transactions"]                 # demo fallback served
     s = c.get("/api/summary").json()
     assert s["inventory"]["stockItems"]      # v2 block present even in fallback
+
+def test_seeded_empty_ledger_shows_real_data_not_stubs():
+    """Production state after migration: Doughn't Stop catalog seeded, ledger
+    empty (real orders start 5 Dec). Bootstrap must serve the REAL catalog —
+    never demo/stub data — even with zero transactions."""
+    init_db()
+    with SessionLocal() as db:
+        db.query(TransactionItem).delete()
+        db.query(TxRow).delete()
+        db.query(ReceiptItem).delete()
+        db.query(Receipt).delete()
+        db.query(Product).delete()
+        db.query(StockItem).delete()
+        db.query(SellerProfile).delete()
+        run_seed(db)  # REAL seed_data.json: 17 products, 8 stock items, 0 tx
+        db.commit()
+
+    c = make_client()
+    b = c.get("/api/bootstrap").json()
+    assert b["sellerProfile"]["businessName"] == "Doughn't Stop"
+    assert len(b["cookieCatalog"]) == 17
+    assert len(b["stockItems"]) == 8
+    assert b["transactions"] == []
+    assert b["summary"]["dashboard"]["moneyCollected"] == 0.0
+    assert b["summary"]["inventory"]["totalStockValue"] == 0.0  # all stock seeded 0
+    s = c.get("/api/summary").json()
+    assert {x["stockItemId"] for x in s["inventory"]["stockItems"]} == {
+        "jar-small", "jar-medium", "jar-big", "soft-vanilla", "soft-red-velvet",
+        "soft-matcha", "soft-double-choc", "dubai-chewy"}
+
