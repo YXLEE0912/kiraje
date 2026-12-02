@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.db import init_db, SessionLocal
 from app.models import (Product, Receipt, ReceiptItem, SellerProfile, StockItem,
                         Transaction as TxRow, TransactionItem)
-from seed import seed as run_seed
+from seed import seed as run_seed, DEMO_FILE
 from app.routers.dashboard import router
 
 
@@ -51,7 +51,7 @@ def test_dashboard_maths_on_real_db():
         db.query(Product).delete()
         db.query(StockItem).delete()
         db.query(SellerProfile).delete()
-        run_seed(db)  # seed_data.json: the hand-calculated numbers above
+        run_seed(db, DEMO_FILE)  # seed_data.json: the hand-calculated numbers above
 
     c = make_client()
 

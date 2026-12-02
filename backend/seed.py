@@ -26,6 +26,7 @@ from app.models import (  # noqa: E402
 )
 
 DATA_FILE = Path(__file__).resolve().parent / "seed_data.json"
+DEMO_FILE = Path(__file__).resolve().parent / "seed_data.demo.json"
 
 
 def _r(x: float) -> float:
@@ -36,8 +37,10 @@ def _parse_dt(s: str | None) -> datetime | None:
     return datetime.fromisoformat(s) if s else None
 
 
-def seed(db) -> dict[str, int]:
-    data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+def seed(db, data_file: Path = DATA_FILE) -> dict[str, int]:
+    """data_file: seed_data.json (real) by default; tests pass DEMO_FILE for
+    the demo ledger rows they hand-calculate against."""
+    data = json.loads(data_file.read_text(encoding="utf-8"))
 
     # ---- seller profile (single row)
     sp = data["seller_profile"]
@@ -158,13 +161,14 @@ def _demo_tx_id(receipt_id: str) -> str:
 
 
 def main() -> int:
+    data_file = DEMO_FILE if "--demo" in sys.argv else DATA_FILE
     init_db()
     with SessionLocal() as db:
-        counts = seed(db)
+        counts = seed(db, data_file)
     print("seeded — table counts:")
     for table, n in counts.items():
         print(f"  {table:<20}{n:>5}")
-    print("done. demo data only — replace seed_data.json with real prices before the live session.")
+    print("done. " + ("DEMO dataset (seed_data.demo.json)" if data_file == DEMO_FILE else "REAL seller data (seed_data.json)"))
     return 0
 
 

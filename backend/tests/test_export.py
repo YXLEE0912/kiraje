@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.db import init_db, SessionLocal
 from app.models import (Product, Receipt, ReceiptItem, SellerProfile, StockItem,
                         Transaction as TxRow, TransactionItem)
-from seed import seed as run_seed
+from seed import seed as run_seed, DEMO_FILE
 from app.routers.export import router
 
 
@@ -51,7 +51,7 @@ def seed_db() -> None:
         db.query(Product).delete()
         db.query(StockItem).delete()
         db.query(SellerProfile).delete()
-        run_seed(db)
+        run_seed(db, DEMO_FILE)
 
 
 def test_csv_weekly_filter_and_columns():
