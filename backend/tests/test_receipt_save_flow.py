@@ -125,3 +125,32 @@ def test_unmatched_stock_item_saved_as_null_not_500():
         assert first.stock_item_id is None                       # FK-safe, flagged for nothing
         med = db.get(StockItem, "jar-medium")
         assert float(med.stock_qty) == 2.0                       # untouched — no bump for unknown id
+
+
+def test_real_prices_receipt_against_real_seed():
+    """The seller's actual supplier invoice shape (prices real, supplier
+    identity anonymised per rule 8) saved against the REAL seed (stock 0):
+    all 8 stock items bump, RM371 total matches the paper invoice. During the
+    real-data session this entry becomes her opening stock."""
+    init_db()
+    _clean()
+    with SessionLocal() as db:
+        run_seed(db)  # REAL seed_data.json: all stock_qty 0
+
+    c = make_client()
+    draft = json.loads((FIXTURES / "inventory_receipt_real_prices.json").read_text(encoding="utf-8"))
+    draft.pop("_comment", None)
+    r = c.post("/api/transactions", json={"kind": "receipt", "draft": draft})
+    assert r.status_code == 201, r.text
+    tx = r.json()["transactions"][0]
+    assert tx["totalAmount"] == 371.0 and tx["expenseCategory"] == "Inventory"
+
+    with SessionLocal() as db:
+        expected = {"jar-small": 10, "jar-medium": 4, "jar-big": 3, "soft-vanilla": 6,
+                    "soft-red-velvet": 6, "soft-double-choc": 6, "soft-matcha": 6,
+                    "dubai-chewy": 3}
+        for sid, qty in expected.items():
+            stock = db.get(StockItem, sid)
+            assert float(stock.stock_qty) == float(qty), f"{sid}: {stock.stock_qty} != {qty}"
+            assert float(stock.estimated_cost) > 0               # buy price recorded
+        assert float(db.get(Receipt, "#R-103").total) == 371.0
