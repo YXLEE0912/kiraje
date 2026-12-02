@@ -1,73 +1,46 @@
 {
-  "_comment": "DEMO/PLACEHOLDER seed data — v2 reseller model. Prices and stock are the demo catalog from app/stubs.py, NOT real figures. Replace stock_items and products with the seller's real wholesale prices before the real-data session. Customers are fake aliases (privacy rule).",
+  "_comment": "REAL seed data for Doughn't Stop (UTM campus/off-campus delivery). Prices from the seller (Dec 2026): jar cookies bought BY SIZE, soft cookies bought PER FLAVOUR. No SSM number yet (placeholder label, update when registered). Customers in demo_orders are fake aliases, never real names (rule 8).",
   "seller_profile": {
-    "business_name": "Demo Home Bakery",
-    "owner_alias": "Owner (Home Baker)",
-    "ssm_number": "DEMO-0000-X",
-    "location": "Shah Alam, Selangor",
-    "duitnow_id": "DuitNow demo payee",
-    "bank_name": "Demo Bank / eWallet",
+    "business_name": "Doughn't Stop",
+    "owner_alias": "Doughn't Stop (Home Baker)",
+    "ssm_number": "PENDING-SSM",
+    "location": "UTM Johor Bahru (campus & off-campus delivery)",
+    "duitnow_id": "DuitNow / TNG eWallet (add payee label)",
+    "bank_name": "TNG eWallet",
     "report_period_monthly": "December 2026",
     "report_period_annual": "FY 2026",
     "report_period_weekly": null
   },
   "stock_items": [
-    {"id": "jar-small", "name": "Jar Small", "aliases": ["Small", "S", "Sm"], "estimated_cost": 8.0, "stock_qty": 6.0, "reorder_at": 6.0},
-    {"id": "jar-medium", "name": "Jar Medium", "aliases": ["Medium", "M", "Med"], "estimated_cost": 18.0, "stock_qty": 2.0, "reorder_at": 4.0},
-    {"id": "jar-large", "name": "Jar Large", "aliases": ["Large", "Big", "L", "B"], "estimated_cost": 27.0, "stock_qty": 5.0, "reorder_at": 3.0},
-    {"id": "soft-cookie", "name": "Soft Cookie", "aliases": ["Soft", "Soft Cookie", "SC"], "estimated_cost": 4.0, "stock_qty": 20.0, "reorder_at": 10.0},
-    {"id": "dubai-chewy", "name": "Dubai Chewy", "aliases": ["Dubai", "Dubai Chewy", "Dubai Chwey"], "estimated_cost": 8.0, "stock_qty": 8.0, "reorder_at": 5.0}
+    {"id": "jar-small", "name": "Jar Small", "aliases": ["Small", "S", "Sm"], "estimated_cost": 8.0, "stock_qty": 0.0, "reorder_at": 6.0},
+    {"id": "jar-medium", "name": "Jar Medium", "aliases": ["Medium", "M", "Med"], "estimated_cost": 18.0, "stock_qty": 0.0, "reorder_at": 4.0},
+    {"id": "jar-big", "name": "Jar Big", "aliases": ["Big", "Large", "L", "B"], "estimated_cost": 27.0, "stock_qty": 0.0, "reorder_at": 3.0},
+    {"id": "soft-vanilla", "name": "Vanilla Soft Cookie", "aliases": ["Vanilla Soft", "Vanilla"], "estimated_cost": 4.0, "stock_qty": 0.0, "reorder_at": 10.0},
+    {"id": "soft-red-velvet", "name": "Red Velvet Soft Cookie", "aliases": ["Red Velvet", "RV"], "estimated_cost": 5.0, "stock_qty": 0.0, "reorder_at": 10.0},
+    {"id": "soft-matcha", "name": "Matcha Soft Cookie", "aliases": ["Matcha"], "estimated_cost": 5.0, "stock_qty": 0.0, "reorder_at": 10.0},
+    {"id": "soft-double-choc", "name": "Double Chocolate Soft Cookie", "aliases": ["Double Choc", "Double Chocolate", "DC"], "estimated_cost": 5.0, "stock_qty": 0.0, "reorder_at": 10.0},
+    {"id": "dubai-chewy", "name": "Dubai Chewy", "aliases": ["Dubai", "Dubai Chewy", "Dubai Chwey"], "estimated_cost": 8.0, "stock_qty": 0.0, "reorder_at": 5.0}
   ],
   "products": [
-    {"sku_id": "choc-chip-small", "name": "Chocolate Chip [Small]", "base_name": "Chocolate Chip", "variant": "Small", "group": "jar", "unit_price": 12.0, "stock_item_id": "jar-small"},
+    {"sku_id": "choc-chip-small", "name": "Chocolate Chip [Small]", "base_name": "Chocolate Chip", "variant": "Small", "group": "jar", "unit_price": 10.0, "stock_item_id": "jar-small"},
     {"sku_id": "choc-chip-med", "name": "Chocolate Chip [Medium]", "base_name": "Chocolate Chip", "variant": "Medium", "group": "jar", "unit_price": 23.0, "stock_item_id": "jar-medium"},
-    {"sku_id": "choc-chip-big", "name": "Chocolate Chip [Big]", "base_name": "Chocolate Chip", "variant": "Big", "group": "jar", "unit_price": 32.0, "stock_item_id": "jar-large"},
-    {"sku_id": "vanilla-chip-small", "name": "Vanilla Chip [Small]", "base_name": "Vanilla Chip", "variant": "Small", "group": "jar", "unit_price": 12.0, "stock_item_id": "jar-small"},
-    {"sku_id": "soft-double-choc", "name": "Double Chocolate Soft Cookie", "base_name": "Double Chocolate", "variant": "Regular", "group": "soft", "unit_price": 6.0, "stock_item_id": "soft-cookie"},
-    {"sku_id": "soft-vanilla", "name": "Vanilla Soft Cookie", "base_name": "Vanilla", "variant": "Regular", "group": "soft", "unit_price": 6.0, "stock_item_id": "soft-cookie"},
-    {"sku_id": "dubai-chewy", "name": "Dubai Chewy Cookie", "base_name": "Dubai Chewy", "variant": "Regular", "group": "soft", "unit_price": 12.0, "stock_item_id": "dubai-chewy"}
+    {"sku_id": "choc-chip-big", "name": "Chocolate Chip [Big]", "base_name": "Chocolate Chip", "variant": "Big", "group": "jar", "unit_price": 32.0, "stock_item_id": "jar-big"},
+    {"sku_id": "vanilla-chip-small", "name": "Vanilla Chip [Small]", "base_name": "Vanilla Chip", "variant": "Small", "group": "jar", "unit_price": 10.0, "stock_item_id": "jar-small"},
+    {"sku_id": "vanilla-chip-med", "name": "Vanilla Chip [Medium]", "base_name": "Vanilla Chip", "variant": "Medium", "group": "jar", "unit_price": 23.0, "stock_item_id": "jar-medium"},
+    {"sku_id": "vanilla-chip-big", "name": "Vanilla Chip [Big]", "base_name": "Vanilla Chip", "variant": "Big", "group": "jar", "unit_price": 32.0, "stock_item_id": "jar-big"},
+    {"sku_id": "mm-choc-small", "name": "M&M Chocolate Chip [Small]", "base_name": "M&M Chocolate Chip", "variant": "Small", "group": "jar", "unit_price": 10.0, "stock_item_id": "jar-small"},
+    {"sku_id": "mm-choc-med", "name": "M&M Chocolate Chip [Medium]", "base_name": "M&M Chocolate Chip", "variant": "Medium", "group": "jar", "unit_price": 23.0, "stock_item_id": "jar-medium"},
+    {"sku_id": "mm-choc-big", "name": "M&M Chocolate Chip [Big]", "base_name": "M&M Chocolate Chip", "variant": "Big", "group": "jar", "unit_price": 32.0, "stock_item_id": "jar-big"},
+    {"sku_id": "butter-biscoff-small", "name": "Butter Biscoff [Small]", "base_name": "Butter Biscoff", "variant": "Small", "group": "jar", "unit_price": 10.0, "stock_item_id": "jar-small"},
+    {"sku_id": "butter-biscoff-med", "name": "Butter Biscoff [Medium]", "base_name": "Butter Biscoff", "variant": "Medium", "group": "jar", "unit_price": 23.0, "stock_item_id": "jar-medium"},
+    {"sku_id": "butter-biscoff-big", "name": "Butter Biscoff [Big]", "base_name": "Butter Biscoff", "variant": "Big", "group": "jar", "unit_price": 32.0, "stock_item_id": "jar-big"},
+    {"sku_id": "soft-vanilla", "name": "Vanilla Soft Cookie", "base_name": "Vanilla Soft", "variant": "Regular", "group": "soft", "unit_price": 5.0, "stock_item_id": "soft-vanilla"},
+    {"sku_id": "soft-red-velvet", "name": "Red Velvet Soft Cookie", "base_name": "Red Velvet Soft", "variant": "Regular", "group": "soft", "unit_price": 6.0, "stock_item_id": "soft-red-velvet"},
+    {"sku_id": "soft-matcha", "name": "Matcha Soft Cookie", "base_name": "Matcha Soft", "variant": "Regular", "group": "soft", "unit_price": 6.0, "stock_item_id": "soft-matcha"},
+    {"sku_id": "soft-double-choc", "name": "Double Chocolate Soft Cookie", "base_name": "Double Chocolate Soft", "variant": "Regular", "group": "soft", "unit_price": 6.0, "stock_item_id": "soft-double-choc"},
+    {"sku_id": "dubai-chewy", "name": "Dubai Chewy Cookie", "base_name": "Dubai Chewy", "variant": "Regular", "group": "soft", "unit_price": 11.0, "stock_item_id": "dubai-chewy"}
   ],
-  "demo_orders": [
-    {
-      "id": "TX-2026-1201", "occurred_on": "2026-12-01", "counterparty": "Customer A",
-      "pickup_slot": "Friday 12PM–3PM", "payment_method": "TNG eWallet",
-      "paid": true, "created_at": "2026-12-01T10:00:00",
-      "items": [
-        {"sku_id": "vanilla-chip-small", "quantity": 1, "unit_price": 12.0},
-        {"sku_id": "soft-vanilla", "quantity": 1, "unit_price": 6.0}
-      ]
-    },
-    {
-      "id": "TX-2026-1202", "occurred_on": "2026-12-01", "counterparty": "Customer B",
-      "pickup_slot": "Friday 12PM–3PM", "payment_method": "Pending Transfer",
-      "paid": false, "created_at": "2026-12-01T10:36:00",
-      "raw_text": "choc chip - medium: 2, DOUBLE CHOCOLATE SOFT COOKIE - 2, total = RM58, jap i bayar",
-      "items": [
-        {"sku_id": "choc-chip-med", "quantity": 2, "unit_price": 23.0},
-        {"sku_id": "soft-double-choc", "quantity": 2, "unit_price": 6.0}
-      ]
-    },
-    {
-      "id": "TX-2026-1203", "occurred_on": "2026-12-01", "counterparty": "Customer C",
-      "pickup_slot": "Friday 12PM–3PM", "payment_method": "Pending Transfer",
-      "paid": false, "created_at": "2026-12-01T11:15:00",
-      "raw_text": "choc chip small x3, total RM25",
-      "stated_total": 25.0,
-      "items": [
-        {"sku_id": "choc-chip-small", "quantity": 3, "unit_price": 12.0}
-      ]
-    }
-  ],
-  "demo_receipt": {
-    "id": "#R-005", "store_name": "Kedai Kek Supplier Demo", "category": "Inventory",
-    "receipt_no": "INV-2026-12-0842", "receipt_date": "2026-12-01",
-    "paid": true, "created_at": "2026-12-01T12:00:00",
-    "line_items": [
-      {"name": "Small", "stock_item_id": "jar-small", "quantity": 10, "unit_price": 8.0},
-      {"name": "Medium", "stock_item_id": "jar-medium", "quantity": 6, "unit_price": 18.0},
-      {"name": "Large", "stock_item_id": "jar-large", "quantity": 3, "unit_price": 27.0},
-      {"name": "Soft cookies", "stock_item_id": "soft-cookie", "quantity": 20, "unit_price": 4.0},
-      {"name": "Dubai chewy", "stock_item_id": "dubai-chewy", "quantity": 5, "unit_price": 8.0}
-    ]
-  }
+  "demo_orders": [],
+  "_demo_orders_note": "Left empty for the real deployment: her real orders since 1 Dec get entered through the app during the session (chat -> preview -> confirm), not pre-seeded. Restore seed_data.demo.json if you ever need demo ledger rows again.",
+  "demo_receipt": null
 }

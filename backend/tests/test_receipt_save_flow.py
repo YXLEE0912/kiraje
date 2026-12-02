@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from app.db import init_db, SessionLocal
 from app.models import (Product, Receipt, ReceiptItem, SellerProfile, StockItem,
                         Transaction as TxRow, TransactionItem)
-from seed import seed as run_seed
+from seed import seed as run_seed, DEMO_FILE
 from app.routers.transactions import router as tx_router
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -50,7 +50,7 @@ def _clean():
 def _seed_with_stock():
     init_db()
     with SessionLocal() as db:
-        run_seed(db)  # jar-medium: stock 2, cost 18.0
+        run_seed(db, DEMO_FILE)  # jar-medium: stock 2, cost 18.0
         return db.get(StockItem, "jar-medium")
 
 
