@@ -19,6 +19,7 @@ from app.models import (
     Product, SellerProfile as SellerProfileRow, StockItem, Transaction as TxRow,
 )
 from app.routers.orders import to_transaction
+from app.services.calc import inventory_summary as calc_inventory, sku_margins as calc_sku_margins
 from app.schemas import (
     BootstrapResponse, CatalogSku, DashboardSummary, ExpenseBreakdownItem,
     InventorySummary, PrepAndShoppingList, SellerProfile, SkuMargin,
@@ -121,29 +122,11 @@ def _dashboard(rows: list[TxRow]) -> DashboardSummary:
 
 
 def _inventory(stock: list[StockItemSchema]) -> InventorySummary:
-    summary_items = [StockSummaryItem(
-        stock_item_id=s.stock_item_id, name=s.name, stock_qty=s.stock_qty,
-        reorder_at=s.reorder_at, estimated_cost=s.estimated_cost,
-    ) for s in stock]
-    low = [s for s in summary_items if s.low_stock]
-    return InventorySummary(
-        stock_items=summary_items, low_stock=low,
-        total_stock_value=round(sum(s.stock_qty * s.estimated_cost for s in summary_items), 2),
-    )
+    return calc_inventory(stock)
 
 
 def _margins(catalog: list[CatalogSku]) -> list[SkuMargin]:
-    out = []
-    for c in catalog:
-        gross = round(c.unit_price - c.estimated_cost, 2)
-        out.append(SkuMargin(
-            sku_id=c.sku_id, name=c.name, base_name=c.base_name, size=c.size, group=c.group,
-            unit_price=c.unit_price, estimated_cost=c.estimated_cost,
-            gross_profit=gross,
-            margin_pct=round(gross / c.unit_price * 100) if c.unit_price else 0,
-            stock_item_id=c.stock_item_id,
-        ))
-    return out
+    return [SkuMargin(**m) for m in calc_sku_margins(catalog)]
 
 
 def _fallback_summary() -> SummaryResponse:

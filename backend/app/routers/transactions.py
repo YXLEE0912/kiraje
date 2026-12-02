@@ -25,6 +25,7 @@ from app.schemas import (
     OrderDraft, OrderLineItem, SaveCsvBatch, SaveOrder, SaveReceipt,
     SaveTransactionRequest, SaveTransactionsResponse, Transaction, TransactionPatch,
 )
+from app.services.calc import weighted_average as _weighted_avg
 from app.services.trust import verify_order_with_history, verify_receipt
 
 router = APIRouter(prefix="/api/transactions")
