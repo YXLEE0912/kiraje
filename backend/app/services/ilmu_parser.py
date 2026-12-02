@@ -185,118 +185,166 @@ except ImportError:
 
 # ============================================================== receipt extraction
 
-RECEIPT_SYSTEM_TEMPLATE = """You extract expense drafts from Malaysian shop receipts
-(hardcopy or thermal-printed). The input is either a photo/scan of the receipt or
-OCR text transcribed from it.
+RECEIPT_SYSTEM_TEMPLATE = """You extract expense drafts from Malaysian supplier
+invoices — usually handwritten carbon-copy invoices, sometimes printed. The input is
+a photo/scan of the invoice or OCR text transcribed from it.
 
-Ingredients table — map each receipt line's product to ONE of these entries by its
-`key` when the shorthand clearly refers to it (keep the receipt's raw text as
-`rawName`), and report the quantity in the table's base unit when the receipt states
-or implies one:
-{ingredients}
+Stock items the seller buys (context only — return rawName exactly as printed;
+the calling program does the matching):
+{stock}
 
 Worked examples:
-- "TPG GANDUM 1KG" (flour, key flour_g)      -> rawName "TPG GANDUM 1KG", key "flour_g", qty 1000, unit "g"
-- "BUTTERCUP 250G" (butter, key butter_g)    -> rawName "BUTTERCUP 250G", key "butter_g", qty 250, unit "g"
-- "COKLAT CHIP 500G" (choc, key dark_choc_g) -> rawName "COKLAT CHIP 500G", key "dark_choc_g", qty 500, unit "g"
-- "KOTAK 10 PCS" (no match in table)         -> rawName "KOTAK 10 PCS", key "", qty 10, unit "pcs"
-- "SUSU TIN" (no size stated)                -> rawName "SUSU TIN", key "", qty null, unit ""
-Match on the item, not the brand: "BUTTERCUP", "TERUS/Margarin" and "Anchor butter"
-are all butter. If unsure whether a line is an ingredient, set key to "".
+- Letterhead/stamp "BIAH COOKIES & CAKES" -> storeName "BIAH COOKIES & CAKES".
+  The business stamp/letterhead is the SUPPLIER. The "M/s" field near the top is the
+  BUYER (our seller) — NEVER use it as storeName.
+- "No. 01953" -> receiptNo "01953" (the printed invoice number).
+- "13/11/2026" -> date "13/11/2026" (DD/MM/YYYY as printed).
+- Line "Small | 10 | 8 | 80" -> rawName "Small", quantity 10, unitPrice 8, amount 80.
+  Columns: Butir-Butir/Particulars = item name, Kuantiti/Quantity = quantity,
+  Harga/Price = unit price, Nilai/Amount = printed line amount.
+- "Jumlah Total 371" -> printedTotal 371.
+- A line whose item name is crossed out or illegible but has numbers: keep the line
+  with its numbers (best-guess rawName, or "") and set "unclear": true. NEVER drop a
+  line whose amount is part of the total.
 
 Return ONLY a JSON object with exactly these keys:
-{{
-  "storeName": string,            // supplier/shop name as printed
-  "date": string | null,          // date as printed, e.g. "25/11/2026" or "25 Nov 2026"; null if unreadable
-  "category": "Inventory" | "Ingredients" | "Packaging" | "Utilities",
-              // "Inventory" (buying finished stock to resell) is the normal case
+{
+  "storeName": string,            // supplier business name from the stamp/letterhead
+  "receiptNo": string | null,     // printed invoice number, e.g. "01953"; null if absent
+  "date": string | null,          // DD/MM/YYYY as printed; null if unreadable
   "lineItems": [
-    {{"rawName": string,          // line text exactly as printed
-      "key": string,              // ingredient key from the table above, or "" when no match
-      "qty": number | null,       // quantity in the table's base unit when stated/implied; else null
-      "unit": string,             // "g" | "ml" | "pcs" | "" — the unit used for qty
-      "amount": number            // the line's price in RM as printed
-    }}
+    {"rawName": string,           // item name as printed
+     "quantity": number | null,   // Kuantiti column
+     "unitPrice": number | null,  // Harga column; null ONLY when that column is empty
+     "amount": number,            // Nilai column — the printed line amount
+     "unclear": boolean}          // true when the name is crossed out/illegible
   ],
-  "printedTotal": number | null   // grand total printed on the receipt; null if unreadable
-}}
+  "printedTotal": number | null   // Jumlah / Total
+}
 
 Rules (STRICT):
-- Transcribe line items exactly as printed: one entry per priced line, never merge lines.
-- Skip subtotals, GST/SST, rounding and the grand total line — those are NOT line items.
-- qty is the PACKAGE amount in the table's base unit (a "1KG" flour bag is 1000 g),
-  not the number of packages.
+- storeName is the supplier's business stamp/letterhead, NEVER the "M/s" buyer field.
+- Ignore addresses, phone numbers and company registration numbers; never return them.
+- One entry per priced line; never merge or drop lines.
+- Copy quantity, unitPrice and amount from the invoice columns; do NOT compute them.
+  unitPrice is null ONLY when the Harga column is empty for that line.
+- Skip subtotal/SST/rounding lines and the grand-total line — those are NOT line items.
+- Keep a crossed-out or unclear-name line with its numbers and unclear=true.
+- Column headers may be Malay, English or Chinese; keep names and numbers as printed.
 - Do NOT sum anything; the calling program computes the sum and compares it to
-  printedTotal itself.
-- language: receipts may be Malay, English or mixed; store names and item text stay
-  as printed."""
+  printedTotal itself."""
 
 
-def build_receipt_system(ingredients: Sequence) -> str:
-    def _attr(obj, *names):
-        for n in names:
-            v = getattr(obj, n, None)
-            if v is not None:
-                return v
-        return None
-
-    if ingredients:
+def build_receipt_system(stock_items: Sequence) -> str:
+    if stock_items:
         table = "\n".join(
-            f'- key: "{_attr(i, "key", "id")}" | label: "{_attr(i, "label", "name")}"'
-            + (f' | aliases: {", ".join(_attr(i, "aliases") or [])}' if _attr(i, "aliases") else "")
-            for i in ingredients
+            f'- {sid} | name: "{name}" | aliases: {", ".join(aliases)}'
+            for sid, name, aliases in _stock_labels(stock_items)
         )
     else:
-        table = "(empty — no stock table available; set every key to \"\")"
-    return RECEIPT_SYSTEM_TEMPLATE.replace("{ingredients}", table)
+        table = "(empty — no stock items known; no name can be matched)"
+    return RECEIPT_SYSTEM_TEMPLATE.replace("{stock}", table)
+
+
+def _stock_labels(stock_items: Sequence) -> list[tuple[str, str, list[str]]]:
+    out = []
+    for s in stock_items:
+        sid, name = getattr(s, "id", None), getattr(s, "name", None)
+        if not sid or not name:
+            continue
+        out.append((sid, name, [a for a in (getattr(s, "aliases", None) or []) if a]))
+    return out
+
+
+_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
+_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _fold(name: str) -> str:
+    """Case/space/plural-insensitive label ("Soft cookies" matches alias "Soft Cookie")."""
+    n = re.sub(r"\s+", " ", name.strip().lower())
+    if n.endswith("s") and not n.endswith("ss"):
+        n = n[:-1]
+    return n
+
+
+def _stock_lookup(stock_items: Sequence) -> dict[str, str]:
+    """rawName (folded) -> stockItemId, from each item's name + aliases."""
+    lookup: dict[str, str] = {}
+    for sid, name, aliases in _stock_labels(stock_items):
+        for label in (name, *aliases):
+            lookup.setdefault(_fold(label), sid)
+    return lookup
+
+
+def _display_date(s: str) -> str:
+    """DD/MM/YYYY as printed -> "13 Nov 2026" display string; anything else passes through."""
+    m = _DATE_RE.match(s)
+    if m:
+        d, month, y = int(m[1]), int(m[2]), int(m[3])
+        if 1 <= month <= 12 and 1 <= d <= 31:
+            return f"{d} {_MONTHS[month - 1]} {y}"
+    return s
 
 
 def build_receipt_draft(
     parsed: dict,
     receipt_id: str,
-    ingredients: Sequence = (),
+    stock_items: Sequence = (),
     image_url: str | None = None,
 ) -> ReceiptDraft:
-    """Turn the LLM's fields into a ReceiptDraft. Python normalises line items against
-    the stock-item table, sums every amount and compares with the printed total;
-    the model's numbers are never trusted for maths.
-
-    v2: `ingredients` is a sequence of StockItem-like rows (attributes used:
-    id/key, name/label, aliases). LLM `key` maps to stockItemId; `qty` to quantity.
-    The full reseller rework of this parser happens in the next step — this keeps
-    the v1 shape working against the v2 schema."""
-    def _attr(obj, *names):
-        for n in names:
-            v = getattr(obj, n, None)
-            if v is not None:
-                return v
-        return None
-
-    ing_by_key = {_attr(i, "key", "id"): i for i in ingredients if _attr(i, "key", "id")}
+    """Turn the LLM's fields into a ReceiptDraft. quantity / unitPrice / amount always
+    come from the invoice itself (never derived from the catalogue); Python matches
+    rawName -> stockItemId by name + aliases, checks every line's qty × price = amount
+    and the sum of amounts against the printed total. The model's numbers are never
+    trusted for maths."""
+    lookup = _stock_lookup(stock_items)
+    has_catalog = bool(lookup)
     reasons: list[str] = []
     lines: list[ReceiptLineItem] = []
-    for it in parsed.get("lineItems", []):
+
+    for n, it in enumerate(parsed.get("lineItems", []), start=1):
         raw = (it.get("rawName") or it.get("name") or "").strip()
-        if not raw or not isinstance(it.get("amount"), (int, float)):
-            continue  # unparseable line: skip rather than crash the whole draft
-        key = (it.get("key") or "").strip()
-        matched = ing_by_key.get(key)
-        if matched is not None:
-            name = _attr(matched, "label", "name") or raw
-        elif not ing_by_key:
-            name = raw  # no table to normalise against: keep the printed text
+        amount = it.get("amount")
+        if not isinstance(amount, (int, float)) or float(amount) < 0:
+            continue  # unparseable line (no price): skip rather than crash the whole draft
+        amount = float(amount)
+
+        # (a) unit price straight from the invoice, (b) amount / qty fallback (flagged).
+        unit_price = it.get("unitPrice")
+        if isinstance(unit_price, (int, float)) and unit_price > 0:
+            unit_price = float(unit_price)
         else:
-            name = raw
-            reasons.append(f"unknown ingredient: {raw}")
-        amount = float(it["amount"])
-        if amount < 0:
-            continue
-        qty = it.get("qty")
+            unit_price = None
+        qty = it.get("quantity")
         qty = float(qty) if isinstance(qty, (int, float)) and qty > 0 else None
-        unit_price = round(amount / qty, 2) if qty else None
-        lines.append(ReceiptLineItem(name=name, amount=amount,
-                                     stock_item_id=_attr(matched, "key", "id") if matched else None,
-                                     quantity=qty, unit_price=unit_price))
+
+        if it.get("unclear") is True:
+            reasons.append(f"unclear item name on line {n}")
+        elif not raw:
+            reasons.append(f"unreadable item name on line {n}")
+
+        if qty is not None and unit_price is not None and abs(qty * unit_price - amount) > 0.01:
+            reasons.append(
+                f"line {n}: quantity × unitPrice RM{qty * unit_price:.2f} "
+                f"does not match printed amount RM{amount:.2f}"
+            )
+        if unit_price is None:
+            if qty:
+                unit_price = round(amount / qty, 2)
+                reasons.append(f"unit price missing on line {n}; derived RM{unit_price:.2f} = amount ÷ quantity")
+            else:
+                reasons.append(f"unit price and quantity missing on line {n}")
+
+        # stockItemId is the only catalogue-dependent field; name stays as printed.
+        # An unclear name is flagged as unclear only — not also as "unknown item".
+        stock_id = None if it.get("unclear") is True else (lookup.get(_fold(raw)) if raw else None)
+        if raw and stock_id is None and has_catalog and it.get("unclear") is not True:
+            reasons.append(f"unknown item: {raw}")
+
+        lines.append(ReceiptLineItem(name=raw, amount=amount,
+                                     stock_item_id=stock_id, quantity=qty, unit_price=unit_price))
 
     if not lines:
         raise IlmuNoItems("receipt parse produced no line items")
@@ -322,7 +370,7 @@ def build_receipt_draft(
     return ReceiptDraft(
         receipt_id=receipt_id,
         store_name=(parsed.get("storeName") or "").strip() or "Unknown Supplier",
-        date=(parsed.get("date") or "").strip(),
+        date=_display_date((parsed.get("date") or "").strip()),
         category=category,
         image_url=image_url,
         line_items=lines,
@@ -342,7 +390,7 @@ def extract_receipt(
     image_bytes: bytes,
     mime: str,
     receipt_id: str,
-    ingredients: Sequence = (),
+    stock_items: Sequence = (),
     image_url: str | None = None,
 ) -> ReceiptDraft:
     """RECEIPT_MODE=vision (default): image -> ILMU_VISION_MODEL with JSON mode.
@@ -350,28 +398,28 @@ def extract_receipt(
     OCR path (ocr_text -> ILMU_MODEL) before giving up."""
     mode = (settings.receipt_mode or "vision").strip().lower()
     if mode == "ocr":
-        return _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, ingredients, image_url)
+        return _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, stock_items, image_url)
     try:
-        return _extract_receipt_via_vision(client, image_bytes, mime, receipt_id, ingredients, image_url)
+        return _extract_receipt_via_vision(client, image_bytes, mime, receipt_id, stock_items, image_url)
     except (IlmuNoItems, IlmuResponseError):
-        return _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, ingredients, image_url)
+        return _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, stock_items, image_url)
 
 
-def _extract_receipt_via_vision(client, image_bytes, mime, receipt_id, ingredients, image_url):
+def _extract_receipt_via_vision(client, image_bytes, mime, receipt_id, stock_items, image_url):
     parsed = client.chat_json(
-        build_receipt_system(ingredients),
+        build_receipt_system(stock_items),
         "Extract this receipt.",
         images=[(image_bytes, mime)],
         model=settings.ilmu_vision_model,
     )
-    return build_receipt_draft(parsed, receipt_id, ingredients, image_url)
+    return build_receipt_draft(parsed, receipt_id, stock_items, image_url)
 
 
-def _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, ingredients, image_url):
+def _extract_receipt_via_ocr(client, image_bytes, mime, receipt_id, stock_items, image_url):
     text = client.ocr_text(image_bytes, mime)
     parsed = client.chat_json(
-        build_receipt_system(ingredients),
+        build_receipt_system(stock_items),
         f"Extract this receipt from OCR text:\n{text}",
         model=settings.ilmu_model,
     )
-    return build_receipt_draft(parsed, receipt_id, ingredients, image_url)
+    return build_receipt_draft(parsed, receipt_id, stock_items, image_url)
