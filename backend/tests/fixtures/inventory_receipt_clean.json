@@ -1,0 +1,19 @@
+{
+  "_comment": "DEMO fixture — clean inventory receipt: every line qty × unitPrice = amount, sum = printed total. Fake supplier, fake invoice number.",
+  "receiptId": "#R-101",
+  "receiptNo": "INV-2026-12-0001",
+  "storeName": "Cookie Wholesale Demo Sdn Bhd",
+  "date": "1 Dec 2026",
+  "category": "Inventory",
+  "imageUrl": null,
+  "lineItems": [
+    {"name": "Medium", "stockItemId": "jar-medium", "quantity": 20, "unitPrice": 12.0, "amount": 240.0},
+    {"name": "Small", "stockItemId": "jar-small", "quantity": 15, "unitPrice": 7.0, "amount": 105.0},
+    {"name": "Soft cookies", "stockItemId": "soft-cookie", "quantity": 30, "unitPrice": 3.5, "amount": 105.0}
+  ],
+  "total": 450.0,
+  "needsReview": false,
+  "reviewReasons": [],
+  "mathVerified": true,
+  "status": "pending"
+}
