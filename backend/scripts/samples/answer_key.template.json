@@ -1,0 +1,11 @@
+{
+  "_comment": "TEMPLATE answer key for scripts/benchmark.py — replace with labels for the real anonymised chats in scripts/samples/. Keys = file stems (chat_01.txt -> chat_01). Items in chat order. Customers are ALIASES only. Copy this file to answer_key.json and fill it in by hand from each chat before benchmarking.",
+  "_chat_01_example": {
+    "customer": "Customer A",
+    "items": [
+      {"name": "Butter Biscoff", "size": "Medium", "qty": 1, "unitPrice": 23}
+    ],
+    "total": 23,
+    "paymentStatus": "unpaid"
+  }
+}

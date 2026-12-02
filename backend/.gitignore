@@ -8,6 +8,8 @@ __pycache__/
 .pytest_cache/
 !CLAUDE.md
 
-# sample chats/receipts are private; only the README is tracked
+# sample chats/receipts are private; only the README and the data-free
+# answer-key TEMPLATE are tracked (a real answer_key.json stays untracked)
 scripts/samples/*
 !scripts/samples/README.md
+!scripts/samples/answer_key.template.json
