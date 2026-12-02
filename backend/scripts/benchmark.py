@@ -176,7 +176,7 @@ def main() -> int:
         t0 = time.perf_counter()
         draft = run_sample(client, path)
         timings.append(time.perf_counter() - t0)
-        ok, notes = score_sample(draft, key)
+        ok, notes = score_sample(draft, key[path.stem])
         for f in FIELDS:
             per_field[f].append(ok[f])
         if notes:
