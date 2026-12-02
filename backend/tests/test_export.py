@@ -61,7 +61,7 @@ def test_csv_weekly_filter_and_columns():
     assert r.headers["content-type"].startswith("text/csv")
     assert "kiraje-week-2026-11-30.csv" in r.headers["content-disposition"]
     lines = r.text.splitlines()
-    assert lines[0].startswith('"Transaction ID"')
+    assert lines[0].startswith('﻿"Transaction ID"')  # utf-8-sig BOM (2 Dec contract change)
     assert len(lines[0].split(",")) == 12
     rows = lines[1:]
     assert len(rows) == 4  # 3 sales + 1 receipt expense, all in that week
@@ -78,7 +78,7 @@ def test_csv_weekly_filter_and_columns():
     # default = current week (2026-12-02 "today" falls in the seeded week or its
     # neighbours depending on run date); just assert it always returns valid CSV
     r3 = c.get("/api/export/csv")
-    assert r3.text.startswith('"Transaction ID"')
+    assert r3.text.startswith('﻿"Transaction ID"')
 
 
 def test_pdf_weekly_valid_and_period_enforced():
