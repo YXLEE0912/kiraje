@@ -5,7 +5,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.db import init_db, SessionLocal
-from app.models import Receipt, ReceiptItem, SellerProfile, StockItem, Transaction as TxRow, TransactionItem
+from app.models import (Product, Receipt, ReceiptItem, SellerProfile, StockItem,
+                        Transaction as TxRow, TransactionItem)
 from app.routers.orders import router
 
 
@@ -18,10 +19,13 @@ def make_app() -> TestClient:
 def seed() -> None:
     init_db()
     with SessionLocal() as db:
+        # children/referenced rows first: transaction_items -> transactions ->
+        # receipt_items -> transactions(receipt_id) -> receipts; products before stock_items
         db.query(TransactionItem).delete()
+        db.query(TxRow).delete()
         db.query(ReceiptItem).delete()
         db.query(Receipt).delete()
-        db.query(TxRow).delete()
+        db.query(Product).delete()
         db.query(StockItem).delete()
         db.query(SellerProfile).delete()
 

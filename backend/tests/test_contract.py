@@ -169,10 +169,17 @@ def test_save_transactions(client):
 
 
 def test_patch_transaction(client):
-    r = client.patch("/api/transactions/TX-2026-1102", json={"paymentStatus": "paid"})
+    # save a real order first (stub-era fixed ids no longer exist now that
+    # transactions.py writes to the DB), then mark paid / undo on it
+    order = json.loads((FIXTURES / "whatsapp_draft_simple.json").read_text(encoding="utf-8"))
+    saved = s.SaveTransactionsResponse.model_validate(
+        client.post("/api/transactions", json={"kind": "order", "draft": order}).json()).transactions
+    tx_id = saved[0].id
+
+    r = client.patch(f"/api/transactions/{tx_id}", json={"paymentStatus": "paid"})
     tx = s.Transaction.model_validate(r.json())
     assert tx.payment_status == "paid" and tx.paid_amount == tx.total_amount
-    r = client.patch("/api/transactions/TX-2026-1102", json={"paymentStatus": "unpaid", "paidAmount": 0})
+    r = client.patch(f"/api/transactions/{tx_id}", json={"paymentStatus": "unpaid", "paidAmount": 0})
     assert s.Transaction.model_validate(r.json()).paid_amount == 0
     assert client.patch("/api/transactions/NOPE", json={}).status_code == 404
 
