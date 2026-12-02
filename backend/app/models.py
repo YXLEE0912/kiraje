@@ -1,5 +1,10 @@
 """SQLAlchemy 2.0 tables. Privacy: customer alias only; no phone/IC/bank numbers.
 Uploaded images are NOT stored; only the compressed receipt_thumbnail.
+
+v2 (reseller model): recipes / recipe_ingredients / ingredients are REMOVED — the seller
+buys finished cookies from a supplier and resells them. A stock_items table replaces them
+and products point at the stock item they resell. The live DB needs a one-time
+`scripts/reset_db.py --recreate --confirm` (see DEPLOY.md).
 # ponytail: Numeric(10,2) on SQLite stores floats; switch to integer sen if rounding drift shows up.
 """
 from __future__ import annotations
@@ -14,48 +19,38 @@ class Base(DeclarativeBase):
     pass
 
 
+class StockItem(Base):
+    """v2: what the seller buys. The supplier bills by SIZE (Small RM8, Medium RM18, ...),
+    so stock items are size-based, not flavour-based."""
+    __tablename__ = "stock_items"
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # "jar-medium"
+    name: Mapped[str] = mapped_column(String)  # "Jar Medium"
+    aliases: Mapped[list[str]] = mapped_column(JSON, default=list)  # ["Medium", "M", "Med"]
+    estimated_cost: Mapped[float] = mapped_column(Numeric(10, 2), default=0)  # weighted-average buy price
+    stock_qty: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # units on hand (may go < 0)
+    reorder_at: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # low-stock threshold
+    products: Mapped[list[Product]] = relationship(back_populates="stock_item")
+
+
 class Product(Base):
     __tablename__ = "products"
-    sku_id: Mapped[str] = mapped_column(String, primary_key=True)  # "choc-chip-big"
-    name: Mapped[str] = mapped_column(String)  # "Chocolate Chip [Big]"
+    sku_id: Mapped[str] = mapped_column(String, primary_key=True)  # "choc-chip-med"
+    name: Mapped[str] = mapped_column(String)  # "Chocolate Chip [Medium]"
     base_name: Mapped[str] = mapped_column(String)
     variant: Mapped[str] = mapped_column(String)  # size: Big | Medium | Small | Regular
     group: Mapped[str] = mapped_column(String)  # jar | soft
     unit_price: Mapped[float] = mapped_column(Numeric(10, 2))
     estimated_cost: Mapped[float] = mapped_column(Numeric(10, 2))
-    recipe: Mapped[Recipe | None] = relationship(back_populates="product", uselist=False)
-
-
-class Ingredient(Base):
-    __tablename__ = "ingredients"
-    key: Mapped[str] = mapped_column(String, primary_key=True)  # "butter_g"
-    label: Mapped[str] = mapped_column(String)
-    unit: Mapped[str] = mapped_column(String)  # base unit: g | ml | pcs (recipe quantities use it too)
-    unit_cost: Mapped[float] = mapped_column(Numeric(10, 4), default=0)  # latest cost per unit
-    # Stock in `unit`. Entered manually by the seller; NOT auto-updated by receipts or baking.
-    pantry_qty: Mapped[float] = mapped_column(Numeric(12, 3), default=0)
-
-
-class Recipe(Base):
-    __tablename__ = "recipes"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    sku_id: Mapped[str] = mapped_column(ForeignKey("products.sku_id"), unique=True)
-    product: Mapped[Product] = relationship(back_populates="recipe")
-    ingredients: Mapped[list[RecipeIngredient]] = relationship(cascade="all, delete-orphan")
-
-
-class RecipeIngredient(Base):
-    __tablename__ = "recipe_ingredients"
-    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id"), primary_key=True)
-    ingredient_key: Mapped[str] = mapped_column(ForeignKey("ingredients.key"), primary_key=True)
-    quantity_per_unit: Mapped[float] = mapped_column(Float)
+    stock_item_id: Mapped[str | None] = mapped_column(ForeignKey("stock_items.id"))  # v2
+    stock_item: Mapped[StockItem | None] = relationship(back_populates="products")
 
 
 class Receipt(Base):
     __tablename__ = "receipts"
     id: Mapped[str] = mapped_column(String, primary_key=True)  # "#R-005", server-issued
     store_name: Mapped[str] = mapped_column(String)
-    category: Mapped[str] = mapped_column(String)  # Ingredients | Packaging | Utilities
+    category: Mapped[str] = mapped_column(String)  # Inventory | Ingredients | Packaging | Utilities
+    receipt_no: Mapped[str | None] = mapped_column(String)  # v2: supplier invoice number, nullable
     receipt_date: Mapped[date] = mapped_column(Date)
     total: Mapped[float] = mapped_column(Numeric(10, 2))
     receipt_thumbnail: Mapped[str | None] = mapped_column(Text)  # compressed data URL
@@ -68,8 +63,11 @@ class ReceiptItem(Base):
     __tablename__ = "receipt_items"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     receipt_id: Mapped[str] = mapped_column(ForeignKey("receipts.id"))
-    name: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)  # rawName as printed, e.g. "Medium"
     amount: Mapped[float] = mapped_column(Numeric(10, 2))
+    stock_item_id: Mapped[str | None] = mapped_column(ForeignKey("stock_items.id"))  # v2
+    quantity: Mapped[float | None] = mapped_column(Numeric(12, 2))  # v2: units bought
+    unit_price: Mapped[float | None] = mapped_column(Numeric(10, 2))  # v2: per-unit buy price
 
 
 class Transaction(Base):

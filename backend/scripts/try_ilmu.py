@@ -18,25 +18,12 @@ from pydantic import ValidationError  # noqa: E402
 from app.schemas import OrderDraft, ReceiptDraft  # noqa: E402
 from app.services.ilmu_client import IlmuClient  # noqa: E402
 from app.services.ilmu_parser import build_chat_system  # noqa: E402
+from app.services.ilmu_parser import build_receipt_draft as _receipt_build  # noqa: E402
+from app.services.ilmu_parser import build_receipt_system  # noqa: E402
 from app.services.ilmu_parser import build_order_draft as _parser_build  # noqa: E402
 
 SAMPLES = BACKEND / "scripts" / "samples"
 SLEEP_SECONDS = 3  # ~20 req/min max, well under the 60/min limit
-
-# The chat prompt lives in app/services/ilmu_parser.py (one prompt, shared with the
-# real endpoint). This script only adds the receipt prompt.
-
-RECEIPT_SYSTEM = """You extract expense drafts from shop receipts (Malaysian suppliers).
-Return ONLY a JSON object with exactly these keys:
-{
-  "storeName": string,           // supplier / shop name
-  "date": string,                // date as printed on the receipt, e.g. "25/11/2026" or "25 Nov 2026"
-  "category": "Ingredients" | "Packaging" | "Utilities",
-  "lineItems": [{"name": string, "amount": number}],
-  "printedTotal": number | null  // the grand total printed on the receipt, null if unreadable
-}
-Transcribe line items exactly as printed (name and amount). Do NOT sum anything;
-the calling program computes the sum."""
 
 # ------------------------------------------------------------------ answer key
 # (name, size, qty, unitPrice) per item + total + paymentStatus per chat file.
@@ -164,25 +151,21 @@ def run_chat(client: IlmuClient, path: Path, input_source: str):
 
 def run_receipt(client: IlmuClient, path: Path):
     t0 = time.perf_counter()
-    parsed = client.chat_json(
-        RECEIPT_SYSTEM, "Extract this receipt.",
-        images=[(path.read_bytes(), mime_for(path))],
-        model=settings.ilmu_vision_model,
-    )
-    elapsed = time.perf_counter() - t0
+    image = path.read_bytes()
     try:
-        draft = ReceiptDraft(
-            receiptId=f"#R-TRY-{path.stem}",
-            storeName=parsed.get("storeName", ""),
-            date=parsed.get("date", ""),
-            category=parsed.get("category", "Ingredients"),
-            lineItems=[{"name": li["name"], "amount": li["amount"]} for li in parsed.get("lineItems", [])],
+        parsed = client.chat_json(
+            build_receipt_system(()), "Extract this receipt.",
+            images=[(image, mime_for(path))],
+            model=settings.ilmu_vision_model,
         )
+        draft = _receipt_build(parsed, f"#R-TRY-{path.stem}")
         valid, errors = True, []
     except ValidationError as exc:
-        draft, valid, errors = None, False, [str(exc)]
-    printed = parsed.get("printedTotal")
-    return parsed, draft, valid, errors, elapsed, printed
+        parsed, draft, valid, errors = None, None, False, [str(exc)]
+    except Exception as exc:  # IlmuNoItems etc.
+        parsed, draft, valid, errors = None, None, False, [str(exc)]
+    elapsed = time.perf_counter() - t0
+    return parsed, draft, valid, errors, elapsed
 
 
 def main() -> int:
@@ -215,11 +198,13 @@ def main() -> int:
 
     for path in receipts:
         print(f"\n=== {path.name} (receipt) ===")
-        parsed, draft, valid, errors, elapsed, printed = run_receipt(client, path)
+        parsed, draft, valid, errors, elapsed = run_receipt(client, path)
         _report("receipt", parsed, draft, valid, errors, elapsed, model=settings.ilmu_vision_model)
         if draft:
-            match = "✓" if printed is not None and abs(draft.total - printed) < 0.01 else "✗"
-            print(f"    item sum RM{draft.total:.2f} vs printed total {printed} {match}")
+            match = "✓" if draft.math_verified else "✗"
+            print(f"    item sum RM{draft.total:.2f} vs printed total {match} needsReview={draft.needs_review}")
+            for reason in draft.review_reasons:
+                print(f"    review: {reason}")
         time.sleep(SLEEP_SECONDS)
 
     if not receipts:

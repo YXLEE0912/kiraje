@@ -7,11 +7,11 @@
   "rawProofText": "choc chip small x3, total RM25",
   "detectedCue": "No payment proof attached → defaulted to Unpaid for safety",
   "items": [
-    {"skuId": "choc-chip-small", "name": "Chocolate Chip [Small]", "quantity": 3, "unitPrice": 10.0, "lineTotal": 30.0}
+    {"skuId": "choc-chip-small", "name": "Chocolate Chip [Small]", "quantity": 3, "unitPrice": 12.0, "lineTotal": 36.0}
   ],
-  "total": 30.0,
+  "total": 36.0,
   "needsReview": true,
-  "reviewReasons": ["Stated total RM25.00 does not match computed RM30.00"],
+  "reviewReasons": ["Stated total RM25.00 does not match computed RM36.00"],
   "mathVerified": false,
   "status": "pending"
 }

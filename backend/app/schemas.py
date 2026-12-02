@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 PaymentStatus = Literal["paid", "partial", "unpaid"]
-ExpenseCategory = Literal["Ingredients", "Packaging", "Utilities"]
+# v2: "Inventory" added (reseller buys finished cookies); default for supplier receipts.
+ExpenseCategory = Literal["Ingredients", "Packaging", "Utilities", "Inventory"]
 DraftStatus = Literal["pending", "saved", "cancelled"]
 # Wire values = frontend's existing lower-case ones; "whatsapp_bot" and "manual" are NEW (additive).
 InputSource = Literal[
@@ -47,6 +48,10 @@ class OrderLineItem(Camel):
 class ReceiptLineItem(Camel):
     name: str
     amount: float = Field(ge=0)
+    # v2 (additive): reseller receipt lines
+    stock_item_id: str | None = None  # matched to a StockItem by the parser; null = unmatched
+    quantity: float | None = None  # units bought (billed by size, e.g. "Medium RM18" -> 1)
+    unit_price: float | None = None  # per-unit buy price; Python recomputes amount = qty * unitPrice
 
 
 # ---------------------------------------------------------------- drafts (ingest responses)
@@ -119,6 +124,8 @@ class ReceiptDraft(Camel):
     needs_review: bool = False
     review_reasons: list[str] = []
     math_verified: bool = False
+    # v2 (additive)
+    receipt_no: str | None = None  # supplier invoice number as printed, null if absent
 
     @model_validator(mode="after")
     def _calc(self):
@@ -199,7 +206,17 @@ class TransactionPatch(Camel):
     review_reasons: list[str] | None = None
 
 
-# ---------------------------------------------------------------- catalog / seller / summary
+# ---------------------------------------------------------------- catalog / stock / summary
+class StockItem(Camel):
+    """v2: what the seller BUYS (reseller model). The supplier bills by size, not flavour."""
+    stock_item_id: str  # "jar-medium"
+    name: str  # "Jar Medium"
+    aliases: list[str] = []  # supplier-invoice aliases, e.g. ["Medium", "M", "Med"]
+    estimated_cost: float  # weighted-average buy price (RM)
+    stock_qty: float = 0.0  # current units on hand; may go below 0 (flagged, not clamped)
+    reorder_at: float = 0.0  # low-stock threshold: lowStock when stockQty <= reorderAt
+
+
 class CatalogSku(Camel):
     sku_id: str
     name: str
@@ -208,18 +225,45 @@ class CatalogSku(Camel):
     group: Literal["jar", "soft"]
     unit_price: float
     estimated_cost: float
-    ingredients: dict[str, float]  # ingredient key -> qty per unit
+    ingredients: dict[str, float] = {}  # v2: DEPRECATED, always empty (recipes removed)
+    stock_item_id: str | None = None  # v2: the stock item this product is resold from
 
 
-class SkuMargin(CatalogSku):
-    gross_profit: float
+class SkuMargin(Camel):
+    sku_id: str
+    name: str
+    base_name: str
+    size: str
+    group: Literal["jar", "soft"]
+    unit_price: float
+    estimated_cost: float  # v2: = the stock item's estimatedCost (buy price)
+    gross_profit: float  # unitPrice - estimatedCost
     margin_pct: int
+    stock_item_id: str | None = None  # v2
 
 
-class PantryItem(Camel):
-    label: str
-    unit: str  # base unit (g | ml | pcs), same as recipe quantities
-    in_pantry: float  # wire name kept for the frontend; DB column is ingredients.pantry_qty
+class StockSummaryItem(Camel):
+    stock_item_id: str
+    name: str
+    stock_qty: float
+    reorder_at: float
+    estimated_cost: float
+    low_stock: bool = None  # recomputed = stockQty <= reorderAt
+
+    @model_validator(mode="after")
+    def _calc(self):
+        self.low_stock = self.stock_qty <= self.reorder_at
+        return self
+
+
+class InventorySummary(Camel):
+    """v2: replaces prep (bake queue / shopping list) — the seller resells bought stock."""
+    stock_items: list[StockSummaryItem]
+    low_stock: list[StockSummaryItem]  # subset of stock_items with lowStock = true
+    total_stock_value: float  # sum(stockQty * estimatedCost)
+    # deprecated, always empty for one version (old frontend fields)
+    bake_queue: list = []
+    shopping_list: list = []
 
 
 class SellerProfile(Camel):
@@ -254,39 +298,22 @@ class DashboardSummary(Camel):
     expense_breakdown: list[ExpenseBreakdownItem]
 
 
-class BakeQueueItem(Camel):
-    sku_id: str
-    name: str
-    quantity: int
-    slots: list[str]
-
-
-class ShoppingItem(Camel):
-    key: str
-    label: str
-    unit: str
-    required: float  # total needed for active orders, in `unit`
-    in_pantry: float  # = ingredients.pantry_qty
-    deficit: float | None = None  # recomputed = max(0, required - in_pantry)
-    needs_shopping: bool | None = None  # recomputed = deficit > 0
-
-    @model_validator(mode="after")
-    def _calc(self):
-        self.deficit = round(max(0.0, self.required - self.in_pantry), 3)
-        self.needs_shopping = self.deficit > 0
-        return self
-
-
 class PrepAndShoppingList(Camel):
-    active_orders_count: int
-    bake_queue: list[BakeQueueItem]
-    shopping_list: list[ShoppingItem]
-    shopping_alerts_count: int
+    """v1 shape, DEPRECATED in v2: the seller resells bought stock, nothing is baked.
+    Kept with empty contents for one version so the current frontend doesn't crash;
+    disappears in v3."""
+    active_orders_count: int = 0
+    bake_queue: list = []  # deprecated: always []
+    shopping_list: list = []  # deprecated: always []
+    shopping_alerts_count: int = 0
 
 
 class SummaryResponse(Camel):  # GET /api/summary
     dashboard: DashboardSummary
-    prep: PrepAndShoppingList
+    # v2: `prep` is DEPRECATED — returned with the v1 shape but empty lists
+    # (activeOrdersCount 0); the inventory block replaces it.
+    prep: PrepAndShoppingList = PrepAndShoppingList()
+    inventory: InventorySummary
     margins: list[SkuMargin]
 
 
@@ -294,7 +321,8 @@ class BootstrapResponse(Camel):  # GET /api/bootstrap (no chatMessages, no histo
     transactions: list[Transaction]
     seller_profile: SellerProfile
     cookie_catalog: list[CatalogSku]
-    pantry_meta: dict[str, PantryItem]
+    pantry_meta: dict = {}  # v2: DEPRECATED, always {} (pantry removed)
+    stock_items: list[StockItem] = []  # v2
     summary: SummaryResponse
 
 
@@ -319,14 +347,18 @@ if __name__ == "__main__":  # python -m app.schemas : contract self-check
     d = OrderDraft(
         customer="Customer B", pickupSlot="Friday 12PM–3PM", paymentStatus="unpaid", paidAmount=0,
         inputSource="whatsapp_text", rawProofText="x",
-        items=[{"skuId": "choc-chip-big", "name": "Chocolate Chip [Big]", "quantity": 2, "unitPrice": 32},
-               {"skuId": "soft-double-choc", "name": "Double Chocolate Soft Cookie", "quantity": 3, "unitPrice": 6}],
+        items=[{"skuId": "choc-chip-med", "name": "Chocolate Chip [Medium]", "quantity": 2, "unitPrice": 23},
+               {"skuId": "soft-double-choc", "name": "Double Chocolate Soft Cookie", "quantity": 3, "unitPrice": 4}],
     )
     out = d.model_dump(by_alias=True, mode="json")
-    assert out["total"] == 82.0 and out["items"][1]["lineTotal"] == 18.0
+    assert out["total"] == 58.0 and out["items"][1]["lineTotal"] == 12.0
     assert {"pickupSlot", "paidAmount", "rawProofText", "cuePhrase", "reviewReasons"} <= out.keys()
-    s = ShoppingItem(key="butter_g", label="Butter", unit="g", required=700, inPantry=600)
-    assert s.deficit == 100 and s.needs_shopping
-    s = ShoppingItem(key="butter_g", label="Butter", unit="g", required=300, inPantry=600)
-    assert s.deficit == 0 and not s.needs_shopping  # surplus never goes negative
+    si = StockSummaryItem(stockItemId="jar-medium", name="Jar Medium", stockQty=10, reorderAt=10,
+                          estimatedCost=18.0)
+    assert si.low_stock  # stockQty <= reorderAt
+    inv = InventorySummary(stock_items=[si], low_stock=[si], total_stock_value=180.0)
+    assert inv.bake_queue == [] and inv.shopping_list == []  # deprecated: empty
+    # deprecated prep keeps the v1 SHAPE with empty contents (frontend must not crash)
+    out_prep = PrepAndShoppingList().model_dump(by_alias=True)
+    assert out_prep == {"activeOrdersCount": 0, "bakeQueue": [], "shoppingList": [], "shoppingAlertsCount": 0}
     print("ok")

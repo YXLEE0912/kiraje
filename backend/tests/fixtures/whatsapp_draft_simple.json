@@ -3,16 +3,16 @@
   "pickupSlot": "Friday 12PM–3PM",
   "pickupDate": "2026-12-04",
   "paymentStatus": "paid",
-  "paidAmount": 42.0,
+  "paidAmount": 35.0,
   "inputSource": "whatsapp_text",
-  "rawProofText": "choc chip big x1, vanilla soft cookie x2, dah bayar",
+  "rawProofText": "choc chip medium x1, vanilla soft cookie x2, dah bayar",
   "detectedCue": "Paid confirmation detected",
   "cuePhrase": "dah bayar",
   "items": [
-    {"skuId": "choc-chip-big", "name": "Chocolate Chip [Big]", "quantity": 1, "unitPrice": 32.0, "lineTotal": 32.0},
-    {"skuId": "soft-vanilla", "name": "Vanilla Soft Cookie", "quantity": 2, "unitPrice": 5.0, "lineTotal": 10.0}
+    {"skuId": "choc-chip-med", "name": "Chocolate Chip [Medium]", "quantity": 1, "unitPrice": 23.0, "lineTotal": 23.0},
+    {"skuId": "soft-vanilla", "name": "Vanilla Soft Cookie", "quantity": 2, "unitPrice": 6.0, "lineTotal": 12.0}
   ],
-  "total": 42.0,
+  "total": 35.0,
   "needsReview": false,
   "reviewReasons": [],
   "mathVerified": true,
