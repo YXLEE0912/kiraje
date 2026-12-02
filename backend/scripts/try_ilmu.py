@@ -8,6 +8,7 @@ from __future__ import annotations
 import mimetypes
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -25,7 +26,7 @@ from app.services.ilmu_parser import build_order_draft as _parser_build  # noqa:
 SAMPLES = BACKEND / "scripts" / "samples"
 SLEEP_SECONDS = 3  # ~20 req/min max, well under the 60/min limit
 
-# ------------------------------------------------------------------ answer key
+# ------------------------------------------------------------------ answer keys
 # (name, size, qty, unitPrice) per item + total + paymentStatus per chat file.
 # Mapping follows the current file contents: chat_01=Butter Biscoff, chat_02=choc chip,
 # chat_03=M&M+Dubai. (The sample files were re-paired after the key was first written.)
@@ -56,6 +57,23 @@ ANSWER_KEY = {
         "paymentStatus": "unpaid",
         "cue": "tng agreed, not yet paid",
     },
+}
+
+# receipt_01.jpg (BIAH COOKIES & CAKES invoice, v2 reseller stock). Line 5's item
+# name is crossed out on the original: flagged unclear, numbers kept.
+RECEIPT_ANSWER_KEY = {
+    "supplier": "BIAH COOKIES & CAKES",
+    "receiptNo": "01953",
+    "date": "13/11/2026",
+    "lines": [
+        ("Small", 10, 8, 80),
+        ("Medium", 4, 18, 72),
+        ("Large", 3, 27, 81),
+        ("Soft cookies", 6, 4, 24),
+        ("", 18, 5, 90),   # crossed-out name: unclear flag expected, numbers kept
+        ("Dubai chewy", 3, 8, 24),
+    ],
+    "printedTotal": 371,
 }
 
 
@@ -149,23 +167,91 @@ def run_chat(client: IlmuClient, path: Path, input_source: str):
     return parsed, draft, valid, errors, elapsed
 
 
-def run_receipt(client: IlmuClient, path: Path):
+def run_receipt(client: IlmuClient, path: Path, stock_items: Sequence) -> ReceiptDraft | None:
+    """One vision extraction pass against `path` with the given stock items."""
     t0 = time.perf_counter()
     image = path.read_bytes()
     try:
         parsed = client.chat_json(
-            build_receipt_system(()), "Extract this receipt.",
+            build_receipt_system(stock_items), "Extract this receipt.",
             images=[(image, mime_for(path))],
             model=settings.ilmu_vision_model,
         )
-        draft = _receipt_build(parsed, f"#R-TRY-{path.stem}")
-        valid, errors = True, []
-    except ValidationError as exc:
-        parsed, draft, valid, errors = None, None, False, [str(exc)]
-    except Exception as exc:  # IlmuNoItems etc.
-        parsed, draft, valid, errors = None, None, False, [str(exc)]
+        draft = _receipt_build(parsed, f"#R-TRY-{path.stem}", stock_items)
+    except (ValidationError, Exception) as exc:  # IlmuNoItems etc.
+        print(f"    extraction failed: {str(exc)[:300]}")
+        return None
     elapsed = time.perf_counter() - t0
-    return parsed, draft, valid, errors, elapsed
+    print(f"    model={settings.ilmu_vision_model} latency={elapsed:.2f}s "
+          f"item sum RM{draft.total:.2f} mathVerified={draft.math_verified} needsReview={draft.needs_review}")
+    for reason in draft.review_reasons:
+        print(f"    review: {reason}")
+    return draft
+
+
+def compare_receipt(draft: ReceiptDraft, seeded: bool) -> list[tuple[str, str, str]]:
+    """Per-field ✓/✗ rows against RECEIPT_ANSWER_KEY (receipt_01)."""
+    key = RECEIPT_ANSWER_KEY
+    rows: list[tuple[str, str, str]] = []
+
+    def ok(field, expected, actual, match) -> None:
+        rows.append((field, str(expected), f"{'✓' if match else '✗'} {actual}"))
+
+    ok("supplier", key["supplier"], draft.store_name,
+       draft.store_name.strip().upper() == key["supplier"])
+    ok("receiptNo", key["receiptNo"], draft.receipt_no, draft.receipt_no == key["receiptNo"])
+    ok("date", key["date"], draft.date,
+       draft.date.replace(" ", "/") == key["date"] or draft.date == "13 Nov 2026")
+    for i, (e_name, e_qty, e_price, e_amount) in enumerate(key["lines"]):
+        if i >= len(draft.line_items):
+            rows.append((f"line{i+1}", f"{e_name} {e_qty}×{e_price}={e_amount}", "✗ MISSING"))
+            continue
+        li = draft.line_items[i]
+        exp_id = RECEIPT_STOCK_IDS[i] if seeded and e_name else None
+        ok(f"line{i+1}.name", e_name or "(unclear)", li.name,
+           _name_ok(e_name, li.name))
+        ok(f"line{i+1}.qty", e_qty, li.quantity, li.quantity == e_qty)
+        ok(f"line{i+1}.unitPrice", e_price, li.unit_price, abs((li.unit_price or 0) - e_price) < 0.01)
+        ok(f"line{i+1}.amount", e_amount, li.amount, abs(li.amount - e_amount) < 0.01)
+        ok(f"line{i+1}.stockItemId", exp_id or "None", li.stock_item_id,
+           li.stock_item_id == exp_id)
+    ok("lineCount", len(key["lines"]), len(draft.line_items),
+       len(draft.line_items) == len(key["lines"]))
+    ok("printedTotal", key["printedTotal"], draft.total, draft.total == key["printedTotal"])
+    return rows
+
+
+def _name_ok(expected: str, got: str) -> bool:
+    if not expected:
+        return True  # crossed-out line: any best-guess name is fine, it's flagged unclear
+    e, g = _fold_name(expected), _fold_name(got)
+    return e == g or (len(e - g) <= 1 and any(_close(w, g) for w in e - g))
+
+
+def _fold_name(s: str) -> set[str]:
+    s = s.lower().replace("[", " ").replace("]", " ")
+    return set(s.replace(",", " ").split()) - {"cookies", "cookie"}
+
+
+# The five seeded v2 stock items (same aliases as app/stubs.py STOCK_ITEMS).
+RECEIPT_STOCK_IDS = ["jar-small", "jar-medium", "jar-large", "soft-cookie", None, "dubai-chewy"]
+
+
+class _StockRow:
+    """Minimal StockItem stand-in for build_receipt_system/draft (id, name, aliases)."""
+
+    def __init__(self, id: str, name: str, aliases: list[str]):
+        self.id, self.name, self.aliases = id, name, aliases
+
+
+def _seeded_stock() -> list[_StockRow]:
+    return [
+        _StockRow("jar-small", "Jar Small", ["Small", "S", "Sm"]),
+        _StockRow("jar-medium", "Jar Medium", ["Medium", "M", "Med"]),
+        _StockRow("jar-large", "Jar Large", ["Large", "Big", "L", "B"]),
+        _StockRow("soft-cookie", "Soft Cookie", ["Soft", "Soft Cookie", "SC"]),
+        _StockRow("dubai-chewy", "Dubai Chewy", ["Dubai", "Dubai Chewy", "Dubai Chwey"]),
+    ]
 
 
 def main() -> int:
@@ -197,22 +283,25 @@ def main() -> int:
         time.sleep(SLEEP_SECONDS)
 
     for path in receipts:
-        print(f"\n=== {path.name} (receipt) ===")
-        parsed, draft, valid, errors, elapsed = run_receipt(client, path)
-        _report("receipt", parsed, draft, valid, errors, elapsed, model=settings.ilmu_vision_model)
-        if draft:
-            match = "✓" if draft.math_verified else "✗"
-            print(f"    item sum RM{draft.total:.2f} vs printed total {match} needsReview={draft.needs_review}")
-            for reason in draft.review_reasons:
-                print(f"    review: {reason}")
+        print(f"\n=== {path.name} (receipt, empty catalogue) ===")
+        draft_empty = run_receipt(client, path, ())
         time.sleep(SLEEP_SECONDS)
+        print(f"\n=== {path.name} (receipt, five stock items seeded) ===")
+        draft_seeded = run_receipt(client, path, _seeded_stock())
+        time.sleep(SLEEP_SECONDS)
+        if draft_empty:
+            all_rows.setdefault(path.stem, {})[f"{path.stem} (empty catalogue)"] = \
+                compare_receipt(draft_empty, seeded=False)
+        if draft_seeded:
+            all_rows.setdefault(path.stem, {})[f"{path.stem} (seeded catalogue)"] = \
+                compare_receipt(draft_seeded, seeded=True)
 
     if not receipts:
         print("\n(no receipt_*.png|jpg samples — skipped)")
 
     # ------------------------------------------------ ✓/✗ table
     print("\n" + "=" * 70)
-    print("ANSWER-KEY COMPARISON (text vs image)")
+    print("ANSWER-KEY COMPARISON (chats: text vs image; receipt: empty vs seeded catalogue)")
     print("=" * 70)
     header = f"{'chat':<14}{'field':<22}{'expected':<28}actual"
     for stem in sorted(all_rows):

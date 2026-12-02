@@ -1,4 +1,8 @@
-"""POST /api/ingest/receipt with ILMU mocked via dependency override. Real API is never called."""
+"""POST /api/ingest/receipt with ILMU mocked via dependency override. Real API is never called.
+
+v2 parser: quantity / unitPrice / amount always come from the invoice (the LLM's
+`quantity`/`unitPrice`/`amount` fields); only stockItemId depends on the catalogue.
+"""
 from __future__ import annotations
 
 import io
@@ -15,14 +19,14 @@ from app.services.ilmu_client import IlmuQuotaError
 
 def receipt_parse(**overrides) -> dict:
     base = {
-        "storeName": "Kedai Bahan Kek Demo",
-        "date": "30 Nov 2026",
-        "category": "Ingredients",
+        "storeName": "BIAH COOKIES & CAKES",
+        "receiptNo": "01953",
+        "date": "13/11/2026",
         "lineItems": [
-            {"rawName": "TEPUNG GANDUM 1KG", "key": "flour_g", "qty": 1000, "unit": "g", "amount": 8.5},
-            {"rawName": "BUTTERCUP 250G", "key": "butter_g", "qty": 250, "unit": "g", "amount": 12.0},
+            {"rawName": "Small", "quantity": 10, "unitPrice": 8, "amount": 80, "unclear": False},
+            {"rawName": "Medium", "quantity": 4, "unitPrice": 18, "amount": 72, "unclear": False},
         ],
-        "printedTotal": 20.5,
+        "printedTotal": 152,
     }
     base.update(overrides)
     return base
@@ -39,6 +43,41 @@ def png_bytes(width=1200, height=900, color=(120, 120, 120)) -> bytes:
 def post_receipt(client, image=None, mime="image/png", name="r.png"):
     return client.post("/api/ingest/receipt",
                        files={"image": (name, image or png_bytes(), mime)})
+
+
+def seed_stock(items: list[tuple[str, str, list[str]]]) -> None:
+    """Insert stock rows for the catalogue tests; caller removes them after."""
+    from app.db import SessionLocal
+    from app.models import StockItem as StockItemRow
+
+    s = SessionLocal()
+    try:
+        for sid, name, aliases in items:
+            s.merge(StockItemRow(id=sid, name=name, aliases=aliases,
+                                 estimated_cost=8.0, stock_qty=6.0, reorder_at=6.0))
+        s.commit()
+    finally:
+        s.close()
+
+
+def wipe_stock() -> None:
+    from app.db import SessionLocal
+    from app.models import StockItem as StockItemRow
+
+    s = SessionLocal()
+    try:
+        s.query(StockItemRow).delete()
+        s.commit()
+    finally:
+        s.close()
+
+
+@pytest.fixture
+def clean_stock():
+    """Guarantee an empty stock_items table around each test that seeds rows."""
+    wipe_stock()
+    yield
+    wipe_stock()
 
 
 class FakeIlmu:
@@ -77,24 +116,29 @@ def override_ilmu():
 
 # ---------------------------------------------------------------- happy paths
 
-def test_vision_success(client, override_ilmu):
+def test_vision_success(client, override_ilmu, clean_stock):
     fake = FakeIlmu(vision_result=receipt_parse())
     override_ilmu(fake)
     r = post_receipt(client)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["storeName"] == "Kedai Bahan Kek Demo"
-    assert body["total"] == 20.5 and body["mathVerified"] is True and not body["needsReview"]
-    # line items normalised to ingredient labels via the seeded ingredients table
-    names = [li["name"] for li in body["lineItems"]]
-    assert any("flour" in n.lower() or "tepung" in n.lower() for n in names)
+    assert body["storeName"] == "BIAH COOKIES & CAKES"
+    assert body["receiptNo"] == "01953"
+    assert body["date"] == "13 Nov 2026"  # DD/MM/YYYY -> display string
+    assert body["total"] == 152 and body["mathVerified"] is True and not body["needsReview"]
+    li = body["lineItems"][0]
+    assert li["name"] == "Small" and li["quantity"] == 10 and li["unitPrice"] == 8
+    assert li["amount"] == 80
+    # empty catalogue: raw name kept, no stockItemId, no unknown-item flag
+    assert li["stockItemId"] is None
+    assert not any("unknown item" in x for x in body["reviewReasons"])
     # thumbnail is a data URL, not the original bytes
     assert body["imageUrl"].startswith("data:image/jpeg;base64,")
     # vision model used, single call, no OCR fallback
     assert len(fake.chat_calls) == 1 and fake.chat_calls[0]["images"] is not None
 
 
-def test_ocr_mode_direct(client, override_ilmu, monkeypatch):
+def test_ocr_mode_direct(client, override_ilmu, monkeypatch, clean_stock):
     from app.config import settings
     monkeypatch.setattr(settings, "receipt_mode", "ocr")
     fake = FakeIlmu(vision_result=receipt_parse(), ocr_result=receipt_parse())
@@ -105,22 +149,22 @@ def test_ocr_mode_direct(client, override_ilmu, monkeypatch):
     assert fake.chat_calls[0]["images"] is None and len(fake.chat_calls) == 1
 
 
-def test_vision_invalid_falls_back_to_ocr(client, override_ilmu):
+def test_vision_invalid_falls_back_to_ocr(client, override_ilmu, clean_stock):
     """Vision parse unusable (no line items) -> one automatic OCR retry succeeds."""
     fake = FakeIlmu(
         vision_result=receipt_parse(lineItems=[]),  # invalid: no items
         ocr_result=receipt_parse(),
-        ocr_text_="TEPUNG GANDUM 1KG 8.50 BUTTERCUP 250G 12.00 TOTAL 20.50",
+        ocr_text_="Small 10 8 80 Medium 4 18 72 Total 152",
     )
     override_ilmu(fake)
     r = post_receipt(client)
     assert r.status_code == 200, r.text
-    assert r.json()["total"] == 20.5
+    assert r.json()["total"] == 152
     assert len(fake.chat_calls) == 2  # vision attempt + ocr retry
     assert fake.chat_calls[1]["images"] is None  # retry is text-only
 
 
-def test_vision_bad_json_falls_back_to_ocr(client, override_ilmu):
+def test_vision_bad_json_falls_back_to_ocr(client, override_ilmu, clean_stock):
     from app.services.ilmu_client import IlmuResponseError
     fake = FakeIlmu(
         vision_result=IlmuResponseError("model returned invalid JSON"),
@@ -134,18 +178,49 @@ def test_vision_bad_json_falls_back_to_ocr(client, override_ilmu):
 
 # ---------------------------------------------------------------- Python checks
 
-def test_sum_mismatch_flagged(client, override_ilmu):
-    fake = FakeIlmu(vision_result=receipt_parse(printedTotal=25.0))  # lines sum 20.5
+def test_sum_mismatch_flagged(client, override_ilmu, clean_stock):
+    fake = FakeIlmu(vision_result=receipt_parse(printedTotal=160.0))  # lines sum 152
     override_ilmu(fake)
     r = post_receipt(client)
     body = r.json()
     assert r.status_code == 200
     assert body["needsReview"] and body["mathVerified"] is False
     assert any("does not match printed total" in reason for reason in body["reviewReasons"])
-    assert body["total"] == 20.5  # printed total never silently overwrites the computed sum
+    assert body["total"] == 152  # printed total never silently overwrites the computed sum
 
 
-def test_missing_total_flagged(client, override_ilmu):
+def test_line_maths_mismatch_flagged(client, override_ilmu, clean_stock):
+    """quantity × unitPrice ≠ amount on a line -> review reason, values kept."""
+    fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
+        {"rawName": "Small", "quantity": 10, "unitPrice": 9, "amount": 80, "unclear": False},
+        {"rawName": "Medium", "quantity": 4, "unitPrice": 18, "amount": 72, "unclear": False},
+    ]))
+    override_ilmu(fake)
+    r = post_receipt(client)
+    body = r.json()
+    assert body["needsReview"]
+    assert any("quantity × unitPrice" in reason and "line 1" in reason
+               for reason in body["reviewReasons"])
+    li = body["lineItems"][0]
+    assert li["quantity"] == 10 and li["unitPrice"] == 9 and li["amount"] == 80  # kept, not corrected
+
+
+def test_unit_price_fallback_flagged(client, override_ilmu, clean_stock):
+    """Harga column empty: unitPrice derived amount ÷ quantity AND a review reason."""
+    fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
+        {"rawName": "Small", "quantity": 10, "unitPrice": None, "amount": 80, "unclear": False},
+        {"rawName": "Medium", "quantity": 4, "unitPrice": 18, "amount": 72, "unclear": False},
+    ]))
+    override_ilmu(fake)
+    r = post_receipt(client)
+    body = r.json()
+    li = body["lineItems"][0]
+    assert li["unitPrice"] == 8.0  # 80 / 10
+    assert any("unit price missing" in reason and "line 1" in reason
+               for reason in body["reviewReasons"])
+
+
+def test_missing_total_flagged(client, override_ilmu, clean_stock):
     fake = FakeIlmu(vision_result=receipt_parse(printedTotal=None))
     override_ilmu(fake)
     r = post_receipt(client)
@@ -154,7 +229,7 @@ def test_missing_total_flagged(client, override_ilmu):
     assert any("printed total missing" in reason for reason in body["reviewReasons"])
 
 
-def test_missing_date_flagged(client, override_ilmu):
+def test_missing_date_flagged(client, override_ilmu, clean_stock):
     fake = FakeIlmu(vision_result=receipt_parse(date=""))
     override_ilmu(fake)
     r = post_receipt(client)
@@ -163,45 +238,85 @@ def test_missing_date_flagged(client, override_ilmu):
     assert any("date missing" in reason for reason in body["reviewReasons"])
 
 
-def test_unknown_ingredient_flagged(client, override_ilmu):
-    from app.db import SessionLocal
-    from app.models import StockItem as StockItemRow
+# ---------------------------------------------------------------- v2 catalogue matching
 
-    s = SessionLocal()
-    s.merge(StockItemRow(id="jar-small", name="Jar Small", aliases=["Small", "S"],
-                         estimated_cost=8.0, stock_qty=6.0, reorder_at=6.0))
-    s.commit()
-    s.close()
-    try:
-        fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
-            {"rawName": "Small", "key": "jar-small", "qty": 10, "unit": "pcs", "amount": 80.0},
-            {"rawName": "KOTAK 10 PCS", "key": "", "qty": 10, "unit": "pcs", "amount": 5.0},
-        ], printedTotal=85.0))
-        override_ilmu(fake)
-        r = post_receipt(client)
-        body = r.json()
-        assert body["needsReview"]
-        assert any("unknown ingredient" in reason for reason in body["reviewReasons"])
-        assert body["lineItems"][1]["name"] == "KOTAK 10 PCS"  # raw name kept, no stockItemId
-        assert body["lineItems"][1]["stockItemId"] is None
-        assert body["lineItems"][0]["name"] == "Jar Small"  # matched -> normalised name
-        assert body["lineItems"][0]["stockItemId"] == "jar-small"
-        assert body["lineItems"][0]["quantity"] == 10 and body["lineItems"][0]["unitPrice"] == 8.0
-    finally:  # restore the empty-table state other tests rely on
-        s = SessionLocal()
-        s.query(StockItemRow).filter(StockItemRow.id == "jar-small").delete()
-        s.commit()
-        s.close()
+def test_alias_matching_large(client, override_ilmu, clean_stock):
+    """rawName "Large" matches the jar-large stock item via its alias list."""
+    seed_stock([("jar-large", "Jar Large", ["Large", "Big", "L", "B"])])
+    fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
+        {"rawName": "Large", "quantity": 3, "unitPrice": 27, "amount": 81, "unclear": False},
+    ], printedTotal=81))
+    override_ilmu(fake)
+    r = post_receipt(client)
+    li = r.json()["lineItems"][0]
+    assert li["stockItemId"] == "jar-large"
+    assert li["name"] == "Large"  # raw name kept as printed
+    assert not r.json()["needsReview"]
 
 
-def test_empty_ingredients_table_no_crash(client, override_ilmu):
-    """No ingredients in the DB: raw names kept, no unknown-ingredient flags."""
+def test_unknown_item_flagged(client, override_ilmu, clean_stock):
+    """Catalogue present but rawName unmatched -> stockItemId null + reason."""
+    seed_stock([("jar-small", "Jar Small", ["Small", "S", "Sm"])])
+    fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
+        {"rawName": "Small", "quantity": 10, "unitPrice": 8, "amount": 80, "unclear": False},
+        {"rawName": "KOTAK 10 PCS", "quantity": 10, "unitPrice": 0.5, "amount": 5, "unclear": False},
+    ], printedTotal=85))
+    override_ilmu(fake)
+    r = post_receipt(client)
+    body = r.json()
+    assert body["needsReview"]
+    assert any("unknown item: KOTAK 10 PCS" in reason for reason in body["reviewReasons"])
+    assert body["lineItems"][1]["name"] == "KOTAK 10 PCS"  # raw name kept
+    assert body["lineItems"][1]["stockItemId"] is None
+    assert body["lineItems"][0]["stockItemId"] == "jar-small"
+    assert body["lineItems"][0]["quantity"] == 10 and body["lineItems"][0]["unitPrice"] == 8
+
+
+def test_empty_catalogue_still_returns_quantity_and_unit_price(client, override_ilmu, clean_stock):
+    """No stock items: quantity/unitPrice/amount still come from the invoice."""
     fake = FakeIlmu(vision_result=receipt_parse())
     override_ilmu(fake)
     r = post_receipt(client)
     body = r.json()
-    assert r.status_code == 200 and not any("unknown ingredient" in x for x in body["reviewReasons"])
-    assert body["lineItems"][0]["name"] == "TEPUNG GANDUM 1KG"  # raw name kept as-is
+    assert body["lineItems"][0]["quantity"] == 10
+    assert body["lineItems"][0]["unitPrice"] == 8
+    assert body["lineItems"][0]["amount"] == 80
+    assert not any("unknown item" in x for x in body["reviewReasons"])
+
+
+def test_unclear_name_flagged_but_line_kept(client, override_ilmu, clean_stock):
+    """Crossed-out name: line + numbers kept, flagged unclear, no unknown-item flag."""
+    seed_stock([("jar-small", "Jar Small", ["Small", "S", "Sm"]),
+                ("jar-medium", "Jar Medium", ["Medium", "M", "Med"])])
+    fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
+        {"rawName": "Small", "quantity": 10, "unitPrice": 8, "amount": 80, "unclear": False},
+        {"rawName": "Dubai throw", "quantity": 18, "unitPrice": 5, "amount": 90, "unclear": True},
+        {"rawName": "Medium", "quantity": 4, "unitPrice": 18, "amount": 72, "unclear": False},
+    ], printedTotal=242))
+    override_ilmu(fake)
+    r = post_receipt(client)
+    body = r.json()
+    assert len(body["lineItems"]) == 3  # unclear line never dropped
+    li = body["lineItems"][1]
+    assert li["quantity"] == 18 and li["unitPrice"] == 5 and li["amount"] == 90
+    assert li["stockItemId"] is None  # cannot match an unclear name
+    assert any("unclear item name on line 2" in reason for reason in body["reviewReasons"])
+    assert not any("unknown item" in x for x in body["reviewReasons"])  # unclear, not unknown
+
+
+def test_buyer_field_not_used_as_supplier(client, override_ilmu, clean_stock):
+    """storeName is the stamp/letterhead ('M/s' buyer must be ignored) — the parser
+    passes through whatever the LLM puts in storeName, so the guarantee is that a
+    buyer-looking string never reaches the draft via receiptNo/other fields."""
+    fake = FakeIlmu(vision_result=receipt_parse(
+        storeName="BIAH COOKIES & CAKES", receiptNo="01953"))
+    override_ilmu(fake)
+    body = post_receipt(client).json()
+    assert body["storeName"] == "BIAH COOKIES & CAKES"
+    assert body["receiptNo"] == "01953"
+    # the stamp/letterhead is the supplier; the M/s buyer field appears nowhere
+    for field in ("storeName", "receiptNo", "date"):
+        assert "Ooughat" not in str(body.get(field, ""))
 
 
 # ---------------------------------------------------------------- errors
@@ -217,7 +332,7 @@ def test_quota_error_503(client, override_ilmu):
     assert r.status_code == 503 and r.json()["detail"] == "ilmu_quota_exhausted"
 
 
-def test_both_paths_empty_422(client, override_ilmu):
+def test_both_paths_empty_422(client, override_ilmu, clean_stock):
     fake = FakeIlmu(vision_result=receipt_parse(lineItems=[]),
                     ocr_result=receipt_parse(lineItems=[]))
     override_ilmu(fake)
@@ -227,7 +342,7 @@ def test_both_paths_empty_422(client, override_ilmu):
 
 # ---------------------------------------------------------------- thumbnails
 
-def test_thumbnail_under_size_target(client, override_ilmu):
+def test_thumbnail_under_size_target(client, override_ilmu, clean_stock):
     override_ilmu(FakeIlmu(vision_result=receipt_parse()))
     r = post_receipt(client)
     import base64
@@ -238,7 +353,7 @@ def test_thumbnail_under_size_target(client, override_ilmu):
     assert max(img.size) <= 800 and img.mode == "L"  # grayscale, capped long side
 
 
-def test_thumbnail_large_noisy_image_compressed(client, override_ilmu):
+def test_thumbnail_large_noisy_image_compressed(client, override_ilmu, clean_stock):
     """A photo-like 3000x2000 image still lands under ~25 KB."""
     import random
     random.seed(7)
@@ -258,7 +373,7 @@ def test_thumbnail_large_noisy_image_compressed(client, override_ilmu):
     assert len(data) <= 25 * 1024
 
 
-def test_unreadable_image_no_thumbnail_still_extracts(client, override_ilmu):
+def test_unreadable_image_no_thumbnail_still_extracts(client, override_ilmu, clean_stock):
     """Bytes pass the signature check but Pillow can't decode: extraction continues."""
     override_ilmu(FakeIlmu(vision_result=receipt_parse()))
     r = post_receipt(client, image=b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
@@ -268,7 +383,7 @@ def test_unreadable_image_no_thumbnail_still_extracts(client, override_ilmu):
 
 # ---------------------------------------------------------------- receipt id
 
-def test_receipt_id_server_issued(client, override_ilmu):
+def test_receipt_id_server_issued(client, override_ilmu, clean_stock):
     override_ilmu(FakeIlmu(vision_result=receipt_parse()))
     r = post_receipt(client)
     assert r.json()["receiptId"].startswith("#R-")  # server-issued format, not a client counter

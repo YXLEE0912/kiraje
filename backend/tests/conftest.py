@@ -19,13 +19,13 @@ class _StubIlmu:
         if system.startswith("You extract expense drafts"):
             return {
                 "storeName": "Kedai Bahan Kek Demo",
-                "date": "30 Nov 2026",
-                "category": "Ingredients",
+                "receiptNo": "01953",
+                "date": "13/11/2026",
                 "lineItems": [
-                    {"rawName": "TEPUNG GANDUM 1KG", "key": "", "qty": 1000, "unit": "g", "amount": 8.5},
-                    {"rawName": "BUTTERCUP 250G", "key": "", "qty": 250, "unit": "g", "amount": 12.0},
+                    {"rawName": "Small", "quantity": 10, "unitPrice": 8, "amount": 80, "unclear": False},
+                    {"rawName": "Medium", "quantity": 4, "unitPrice": 18, "amount": 72, "unclear": False},
                 ],
-                "printedTotal": 20.5,
+                "printedTotal": 152,
             }
         return {
             "customer": "Customer B",
