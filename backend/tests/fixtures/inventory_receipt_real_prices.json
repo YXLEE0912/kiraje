@@ -1,0 +1,24 @@
+{
+  "_comment": "DEMO fixture modelled on the seller's real supplier invoice (Biah Cookies & Cakes, 13 Nov 2026, #01953) — prices are real, supplier identity/anonymised per rule 8. Line 2 of the real invoice lumped 18 units of RM5 soft cookies; here split into per-flavour lines, which is how the seller will edit the draft before confirming. Every qty × unitPrice = amount; sum = 371.00.",
+  "receiptId": "#R-103",
+  "receiptNo": "01953",
+  "storeName": "Cookies & Cakes Supplier (Skudai)",
+  "date": "13 Nov 2026",
+  "category": "Inventory",
+  "imageUrl": null,
+  "lineItems": [
+    {"name": "Small", "stockItemId": "jar-small", "quantity": 10, "unitPrice": 8.0, "amount": 80.0},
+    {"name": "Medium", "stockItemId": "jar-medium", "quantity": 4, "unitPrice": 18.0, "amount": 72.0},
+    {"name": "Large", "stockItemId": "jar-big", "quantity": 3, "unitPrice": 27.0, "amount": 81.0},
+    {"name": "Vanilla Soft Cookie", "stockItemId": "soft-vanilla", "quantity": 6, "unitPrice": 4.0, "amount": 24.0},
+    {"name": "Red Velvet Soft Cookie", "stockItemId": "soft-red-velvet", "quantity": 6, "unitPrice": 5.0, "amount": 30.0},
+    {"name": "Double Chocolate Soft Cookie", "stockItemId": "soft-double-choc", "quantity": 6, "unitPrice": 5.0, "amount": 30.0},
+    {"name": "Matcha Soft Cookie", "stockItemId": "soft-matcha", "quantity": 6, "unitPrice": 5.0, "amount": 30.0},
+    {"name": "Dubai Chewy", "stockItemId": "dubai-chewy", "quantity": 3, "unitPrice": 8.0, "amount": 24.0}
+  ],
+  "total": 371.0,
+  "needsReview": false,
+  "reviewReasons": [],
+  "mathVerified": true,
+  "status": "pending"
+}
