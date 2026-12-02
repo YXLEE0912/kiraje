@@ -55,9 +55,10 @@ def _week_label(week_start: date | None) -> str:
 def export_csv(week_start: WeekStart = None, db: Session = Depends(get_db)):
     start, end = _week_bounds(week_start)
     buf = io.StringIO()
-    # No BOM: the frozen contract asserts the body starts with "Transaction ID".
-    # (Excel BM/Chinese display was the reason for a BOM — if that matters later,
-    # it's a contract change A must approve; utf-8-sig on the client is an alternative.)
+    # utf-8-sig BOM (contract change 2 Dec, A approved): Excel detects UTF-8 and
+    # renders BM/Chinese text correctly; clients without BOM handling must decode
+    # as utf-8-sig (Google Forms / Excel exports get the same treatment on import).
+    buf.write("\ufeff")
     w = csv.writer(buf, quoting=csv.QUOTE_ALL, lineterminator="\n")
     w.writerow(HEADER)
     for t in _week_rows(db, week_start):
