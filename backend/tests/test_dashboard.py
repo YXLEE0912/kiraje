@@ -6,6 +6,7 @@
 #   stock: jar-small 6@8=48 (low: 6<=6), jar-medium 2@18=36 (low: 2<=4), jar-large 5@27=135,
 #          soft-cookie 20@4=80, dubai-chewy 8@8=64  -> total 363
 #   low stock = {jar-small, jar-medium}; choc-chip-med margin 23-18=5 (22%)
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -14,6 +15,23 @@ from app.models import (Product, Receipt, ReceiptItem, SellerProfile, StockItem,
                         Transaction as TxRow, TransactionItem)
 from seed import seed as run_seed
 from app.routers.dashboard import router
+
+
+@pytest.fixture(autouse=True)
+def _wipe_after():
+    """Leave the shared test DB empty — A's ingest tests rely on an empty
+    stock/transaction state (raw names kept, no unknown-ingredient flags)."""
+    yield
+    init_db()
+    with SessionLocal() as db:
+        db.query(TransactionItem).delete()
+        db.query(TxRow).delete()
+        db.query(ReceiptItem).delete()
+        db.query(Receipt).delete()
+        db.query(Product).delete()
+        db.query(StockItem).delete()
+        db.query(SellerProfile).delete()
+        db.commit()
 
 
 def make_client() -> TestClient:

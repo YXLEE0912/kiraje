@@ -1,6 +1,7 @@
 # OWNER: Person B — tests for GET /api/orders and GET /api/receipts
 from datetime import date, datetime
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -8,6 +9,26 @@ from app.db import init_db, SessionLocal
 from app.models import (Product, Receipt, ReceiptItem, SellerProfile, StockItem,
                         Transaction as TxRow, TransactionItem)
 from app.routers.orders import router
+
+
+@pytest.fixture(autouse=True)
+def _wipe_after():
+    """Leave the shared test DB empty — other tests rely on that state."""
+    yield
+    _clean()
+
+
+def _clean():
+    init_db()
+    with SessionLocal() as db:
+        db.query(TransactionItem).delete()
+        db.query(TxRow).delete()
+        db.query(ReceiptItem).delete()
+        db.query(Receipt).delete()
+        db.query(Product).delete()
+        db.query(StockItem).delete()
+        db.query(SellerProfile).delete()
+        db.commit()
 
 
 def make_app() -> TestClient:
