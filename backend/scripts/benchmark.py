@@ -168,9 +168,10 @@ def main() -> int:
 
     per_field: dict[str, list[bool]] = {f: [] for f in FIELDS}
     failures: dict[str, list[str]] = {}
+    extracted: dict[str, dict] = {}
     timings: list[float] = []
 
-    print(f"Benchmarking {len(samples)} sample(s) against {args.key.name}\n")
+    print(f"Benchmarking {len(samples)} against {args.key.name}\n")
     for path in samples:
         print(f"=== {path.name} ===")
         t0 = time.perf_counter()
@@ -179,6 +180,15 @@ def main() -> int:
         ok, notes = score_sample(draft, key[path.stem])
         for f in FIELDS:
             per_field[f].append(ok[f])
+        # record EVERY sample's extraction (pass or fail) — full expected-vs-actual
+        # evidence for the report, not just failures
+        extracted[path.name] = {
+            "expected": key[path.stem].get("customer"),
+            "customer": draft.customer if draft else None,
+            "items": [f"{i.name} x{i.quantity} @RM{i.unit_price}" for i in (draft.items if draft else [])],
+            "total": draft.total if draft else None,
+            "paymentStatus": draft.payment_status if draft else None,
+        }
         if notes:
             failures[path.name] = notes
             for n in notes:
@@ -211,6 +221,7 @@ def main() -> int:
                              "pct": round(100.0 * sum(v) / n, 1) if n else 0.0}
                          for f, v in per_field.items()},
             "overallPct": round(overall, 1),
+            "extracted": extracted,
             "failures": failures,
         }, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"\nresults written to {args.json}")
