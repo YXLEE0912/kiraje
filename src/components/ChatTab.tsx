@@ -5,6 +5,8 @@ import {
   ExternalLink,
   FileSpreadsheet,
   ImagePlus,
+  Loader2,
+  MessageSquareText,
   Minus,
   Plus,
   Receipt,
@@ -34,11 +36,14 @@ function OrderConfirmationCard({
   messageId: string;
   draft: OrderDraft;
 }) {
-  const { saveOrderDraft, cancelChatDraft, setActiveTab, t } = useSuaraKira();
+  const { saveOrderDraft, cancelChatDraft, setActiveTab, isMutating, t } =
+    useSuaraKira();
 
-  const [customer, setCustomer] = useState(draft.customer);
-  const [pickupSlot, setPickupSlot] = useState(draft.pickupSlot);
-  const [items, setItems] = useState<OrderLineItem[]>(draft.items);
+  const [customer, setCustomer] = useState(draft.customer ?? '');
+  const [pickupSlot, setPickupSlot] = useState(
+    draft.pickupSlot ?? 'Friday 12PM–3PM'
+  );
+  const [items, setItems] = useState<OrderLineItem[]>(draft.items || []);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>(
     draft.paymentStatus
   );
@@ -284,17 +289,22 @@ function OrderConfirmationCard({
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
+            disabled={isMutating}
             onClick={() =>
-              saveOrderDraft(messageId, {
+              void saveOrderDraft(messageId, {
                 ...draft,
                 customer,
                 pickupSlot,
-                items,
+                items: items.map((it) => ({
+                  ...it,
+                  lineTotal: Number((it.quantity * it.unitPrice).toFixed(2)),
+                })),
+                total: computedTotal,
                 paymentStatus,
                 paidAmount: effectivePaid,
               })
             }
-            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
           >
             {t.chat.saveRecord}
           </button>
@@ -319,7 +329,8 @@ function CsvBatchConfirmationCard({
   messageId: string;
   draft: CsvBatchDraft;
 }) {
-  const { saveCsvBatchDraft, cancelChatDraft, setActiveTab, t } = useSuaraKira();
+  const { saveCsvBatchDraft, cancelChatDraft, setActiveTab, isMutating, t } =
+    useSuaraKira();
   const [rows, setRows] = useState(draft.rows);
 
   if (draft.status === 'saved') {
@@ -451,8 +462,8 @@ function CsvBatchConfirmationCard({
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
-            disabled={selectedCount === 0}
-            onClick={() => saveCsvBatchDraft(messageId, rows)}
+            disabled={selectedCount === 0 || isMutating}
+            onClick={() => void saveCsvBatchDraft(messageId, rows)}
             className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
           >
             {t.chat.saveBatch} ({selectedCount})
@@ -478,11 +489,16 @@ function ReceiptConfirmationCard({
   messageId: string;
   draft: ReceiptDraft;
 }) {
-  const { saveReceiptDraft, cancelChatDraft, setActiveTab, t } = useSuaraKira();
+  const { saveReceiptDraft, cancelChatDraft, setActiveTab, isMutating, t } =
+    useSuaraKira();
   const [storeName, setStoreName] = useState(draft.storeName);
   const [date, setDate] = useState(draft.date);
-  const [category, setCategory] = useState<ExpenseCategory>(draft.category);
-  const [lineItems, setLineItems] = useState(draft.lineItems);
+  const [category, setCategory] = useState<ExpenseCategory>(
+    draft.category === 'Ingredients' || draft.category === 'Inventory Cost'
+      ? 'Inventory'
+      : draft.category || 'Inventory'
+  );
+  const [lineItems, setLineItems] = useState(draft.lineItems || []);
 
   const computedTotal = Number(
     lineItems.reduce((s, li) => s + Number(li.amount || 0), 0).toFixed(2)
@@ -571,7 +587,7 @@ function ReceiptConfirmationCard({
               onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
               className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#121113] text-[#1F1A1C] dark:text-[#F4EFEA] text-xs sm:text-sm font-medium"
             >
-              <option value="Inventory Cost">{t.categories['Inventory Cost']}</option>
+              <option value="Inventory">{t.categories.Inventory}</option>
               <option value="Packaging">{t.categories.Packaging}</option>
               <option value="Utilities">{t.categories.Utilities}</option>
             </select>
@@ -618,16 +634,18 @@ function ReceiptConfirmationCard({
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
+            disabled={isMutating}
             onClick={() =>
-              saveReceiptDraft(messageId, {
+              void saveReceiptDraft(messageId, {
                 ...draft,
                 storeName,
                 date,
                 category,
                 lineItems,
+                total: computedTotal,
               })
             }
-            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
           >
             {t.chat.saveExpense}
           </button>
@@ -655,9 +673,10 @@ export function ChatTab() {
   const {
     t,
     chatMessages,
+    isChatBusy,
     sendChatTextOrOrder,
     uploadWhatsAppScreenshot,
-    importCsvText,
+    importCsvFile,
     uploadReceiptPhoto,
   } = useSuaraKira();
 
@@ -674,49 +693,36 @@ export function ChatTab() {
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages.length]);
+  }, [chatMessages.length, isChatBusy]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!textValue.trim()) return;
-    sendChatTextOrOrder(textValue);
+    if (!textValue.trim() || isChatBusy) return;
+    const msg = textValue;
     setTextValue('');
+    void sendChatTextOrOrder(msg);
   };
 
   const handleScreenshotFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === 'string' ? reader.result : undefined;
-      uploadWhatsAppScreenshot(url, textValue.trim() || undefined);
-      setTextValue('');
-    };
-    reader.readAsDataURL(file);
+    const caption = textValue.trim() || undefined;
+    setTextValue('');
+    void uploadWhatsAppScreenshot(file, caption);
     e.target.value = '';
   };
 
   const handleCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = typeof reader.result === 'string' ? reader.result : '';
-      importCsvText(content, file.name);
-    };
-    reader.readAsText(file);
+    void importCsvFile(file);
     e.target.value = '';
   };
 
   const handleReceiptFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === 'string' ? reader.result : undefined;
-      uploadReceiptPhoto(url, file.name);
-    };
-    reader.readAsDataURL(file);
+    void uploadReceiptPhoto(file, file.name);
     e.target.value = '';
   };
 
@@ -734,6 +740,20 @@ export function ChatTab() {
 
       {/* Scrollable Conversation Stream */}
       <div className="flex-1 overflow-y-auto py-5 space-y-5 pr-1">
+        {chatMessages.length === 0 && !isChatBusy && (
+          <div className="my-8 mx-auto max-w-md text-center rounded-2xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] p-6 space-y-2">
+            <div className="w-10 h-10 rounded-xl bg-[#F3E8EA] dark:bg-[#2D1B20] text-[#722F37] dark:text-[#E2B485] flex items-center justify-center mx-auto">
+              <MessageSquareText className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
+              {t.chat.emptyTitle}
+            </p>
+            <p className="text-xs text-[#6B5E62] dark:text-[#A89CA0] leading-relaxed">
+              {t.chat.emptyBody}
+            </p>
+          </div>
+        )}
+
         {chatMessages.map((msg) => {
           const isUser = msg.sender === 'user';
           return (
@@ -867,6 +887,15 @@ export function ChatTab() {
             </div>
           );
         })}
+        {isChatBusy && (
+          <div className="flex items-start">
+            <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-xs px-4 py-3 bg-white dark:bg-[#1C191C] border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#6B5E62] dark:text-[#A89CA0]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#722F37] dark:text-[#E2B485]" />
+              <span>{t.common.processing}</span>
+            </div>
+          </div>
+        )}
+
         <div ref={feedEndRef} />
       </div>
 
@@ -878,8 +907,9 @@ export function ChatTab() {
             <button
               key={prompt}
               type="button"
-              onClick={() => sendChatTextOrOrder(prompt)}
-              className="px-3 py-1.5 min-h-[36px] rounded-xl bg-white dark:bg-[#1C191C] border border-[#E7E2DD] dark:border-[#2E282C] hover:border-[#722F37]/50 dark:hover:border-[#A63A48] text-xs font-medium text-[#1F1A1C] dark:text-[#F4EFEA] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              disabled={isChatBusy}
+              onClick={() => void sendChatTextOrOrder(prompt)}
+              className="px-3 py-1.5 min-h-[36px] rounded-xl bg-white dark:bg-[#1C191C] border border-[#E7E2DD] dark:border-[#2E282C] hover:border-[#722F37]/50 dark:hover:border-[#A63A48] disabled:opacity-50 text-xs font-medium text-[#1F1A1C] dark:text-[#F4EFEA] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {prompt}
             </button>
@@ -933,60 +963,36 @@ export function ChatTab() {
             {/* Contextual Quick Actions for Active Mode */}
             <div className="flex items-center gap-1.5">
               {inputMode === 'whatsapp' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => screenshotInputRef.current?.click()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] hover:bg-[#FAF8F6] dark:hover:bg-[#121113] cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.uploadScreenshot}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => uploadWhatsAppScreenshot()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#F3E8EA] dark:bg-[#2D1B20] text-xs font-semibold text-[#722F37] dark:text-[#E2B485] hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.demoScreenshot}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={isChatBusy}
+                  onClick={() => screenshotInputRef.current?.click()}
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#F3E8EA] dark:bg-[#2D1B20] text-xs font-semibold text-[#722F37] dark:text-[#E2B485] hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {t.chat.uploadScreenshot}
+                </button>
               )}
 
               {inputMode === 'csv' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => csvInputRef.current?.click()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] hover:bg-[#FAF8F6] dark:hover:bg-[#121113] cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.uploadCsv}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => importCsvText()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#722F37] dark:bg-[#A63A48] text-xs font-semibold text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.loadSampleCsv}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={isChatBusy}
+                  onClick={() => csvInputRef.current?.click()}
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#722F37] dark:bg-[#A63A48] text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {t.chat.uploadCsv}
+                </button>
               )}
 
               {inputMode === 'receipt' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => receiptInputRef.current?.click()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] hover:bg-[#FAF8F6] dark:hover:bg-[#121113] cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.uploadReceipt}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => uploadReceiptPhoto()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#722F37] dark:bg-[#A63A48] text-xs font-semibold text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.demoReceipt}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={isChatBusy}
+                  onClick={() => receiptInputRef.current?.click()}
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#722F37] dark:bg-[#A63A48] text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {t.chat.uploadReceipt}
+                </button>
               )}
             </div>
           </div>
@@ -1009,7 +1015,7 @@ export function ChatTab() {
           <input
             ref={receiptInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf"
             onChange={handleReceiptFile}
             className="hidden"
           />
@@ -1019,15 +1025,21 @@ export function ChatTab() {
             <input
               type="text"
               value={textValue}
+              disabled={isChatBusy}
               onChange={(e) => setTextValue(e.target.value)}
               placeholder={t.chat.placeholder}
-              className="flex-1 min-w-0 min-h-[44px] px-3 text-sm text-[#1F1A1C] dark:text-[#F4EFEA] placeholder:text-[#6B5E62] dark:placeholder:text-[#A89CA0] bg-transparent focus:outline-none"
+              className="flex-1 min-w-0 min-h-[44px] px-3 text-sm text-[#1F1A1C] dark:text-[#F4EFEA] placeholder:text-[#6B5E62] dark:placeholder:text-[#A89CA0] bg-transparent focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] text-white text-xs sm:text-sm font-semibold transition-colors shrink-0 cursor-pointer"
+              disabled={isChatBusy || !textValue.trim()}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors shrink-0 cursor-pointer"
             >
-              <Send className="w-4 h-4" />
+              {isChatBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
               <span className="hidden sm:inline">{t.chat.send}</span>
             </button>
           </form>

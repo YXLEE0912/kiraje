@@ -1,24 +1,33 @@
 import { useState } from 'react';
 import {
   FileSpreadsheet,
+  Loader2,
   Printer,
   Share2,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import { useSuaraKira } from '../context/SuaraKiraContext';
-import {
-  generateCashBookCsv,
-  NON_ADVISORY_DISCLAIMER,
-} from '../services/api.js';
+import { exportReport, NON_ADVISORY_DISCLAIMER } from '../services/api.js';
 
 type ReportKind = 'monthly' | 'annual';
 
 function fmt(val: number): string {
-  return val.toLocaleString('en-MY', {
+  return Number(val || 0).toLocaleString('en-MY', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 export function ExportReportModal() {
@@ -28,68 +37,85 @@ export function ExportReportModal() {
     transactions,
     summary,
     sellerProfile,
-    historicalYtd,
     showNotice,
   } = useSuaraKira();
 
   const [reportKind, setReportKind] = useState<ReportKind>('monthly');
+  const [isExporting, setIsExporting] = useState<'csv' | 'pdf' | null>(null);
 
   if (!exportModalOpen) return null;
 
-  // Monthly receipt photos (4-per-page grayscale grid)
-  const receiptTransactions = transactions.filter((t) => t.receiptId);
+  // Receipt proofs (4-per-page grayscale grid)
+  const receiptTransactions = (transactions || []).filter((t) => t.receiptId);
   const receiptPhotos = receiptTransactions.filter((t) => t.receiptImage);
 
-  // Annual Business P&L calculations (Current Nov + Jan-Oct YTD)
-  const annualGrossSales =
-    historicalYtd.grossBusinessSalesPriorMonths + summary.moneyCollected;
-  const currentInv =
-    summary.expenseBreakdown.find((c) => c.category === 'Inventory Cost')
-      ?.amount || 0;
+  // Live P&L figures computed strictly from live backend summary & transactions
+  const annualGrossSales = summary.moneyCollected;
+  const currentInv = (summary.expenseBreakdown || [])
+    .filter(
+      (c) =>
+        c.category === 'Inventory' ||
+        c.category === 'Inventory Cost' ||
+        c.category === 'Ingredients'
+    )
+    .reduce((sum, c) => sum + Number(c.amount || 0), 0);
   const currentPack =
-    summary.expenseBreakdown.find((c) => c.category === 'Packaging')?.amount ||
-    0;
+    (summary.expenseBreakdown || []).find((c) => c.category === 'Packaging')
+      ?.amount || 0;
   const currentUtil =
-    summary.expenseBreakdown.find((c) => c.category === 'Utilities')?.amount ||
-    0;
+    (summary.expenseBreakdown || []).find((c) => c.category === 'Utilities')
+      ?.amount || 0;
 
-  const annualInventoryCost =
-    historicalYtd.expensesPriorMonths['Inventory Cost'] + currentInv;
-  const annualPackaging =
-    historicalYtd.expensesPriorMonths.Packaging + currentPack;
-  const annualUtilities =
-    historicalYtd.expensesPriorMonths.Utilities + currentUtil;
+  const annualInventoryCost = currentInv;
+  const annualPackaging = currentPack;
+  const annualUtilities = currentUtil;
   const annualAllowableExpenses =
     annualInventoryCost + annualPackaging + annualUtilities;
   const statutoryBusinessProfit = annualGrossSales - annualAllowableExpenses;
 
-  const annualReceiptIndex = [
-    ...receiptTransactions.map((t) => ({
-      receiptId: t.receiptId || '#R-000',
-      date: t.date,
-      store: t.counterparty,
-      category: t.expenseCategory || 'Inventory Cost',
-      amount: t.totalAmount,
-    })),
-    ...historicalYtd.priorReceipts,
-  ];
+  const annualReceiptIndex = receiptTransactions.map((t) => ({
+    receiptId: t.receiptId || '#R-000',
+    date: t.date,
+    store: t.counterparty,
+    category: t.expenseCategory || 'Inventory',
+    amount: t.totalAmount,
+  }));
 
-  // Export CSV file download (Always clean English)
-  const handleExportCsv = () => {
-    const csvContent = generateCashBookCsv(transactions);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download =
-      reportKind === 'monthly'
-        ? 'KiraJe_Monthly_CashBook_Nov2026.csv'
-        : 'KiraJe_Annual_Business_PnL_2026.csv';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showNotice('Exported clean English CSV file successfully.');
+  const handleDownloadPdf = async () => {
+    setIsExporting('pdf');
+    try {
+      const { blob, filename } = await exportReport('pdf', {
+        period: 'weekly',
+      });
+      triggerBlobDownload(blob, filename);
+      showNotice('Downloaded backend PDF report successfully.');
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to export PDF report';
+      showNotice(msg, 'merlot');
+    } finally {
+      setIsExporting(null);
+    }
+  };
+
+  // Export CSV file download from backend endpoint
+  const handleExportCsv = async () => {
+    setIsExporting('csv');
+    try {
+      const { blob, filename } = await exportReport('csv');
+      triggerBlobDownload(blob, filename);
+      showNotice('Exported clean English CSV file from backend.');
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to export CSV report';
+      showNotice(msg, 'merlot');
+    } finally {
+      setIsExporting(null);
+    }
   };
 
   // Share to WhatsApp via Web Share API (navigator.share) with fallback
@@ -101,21 +127,21 @@ export function ExportReportModal() {
     const shareText =
       reportKind === 'monthly'
         ? `${title} (${sellerProfile.reportPeriodMonthly})\n• Cash Inflows Collected: RM ${fmt(
-            summary.moneyCollected
-          )}\n• Cash Outflows (Expenses): RM ${fmt(
-            summary.recordedExpenses
-          )}\n• Net Cash Flow: RM ${fmt(
-            summary.cashAfterExpenses
-          )}\n• Unpaid Customer Balance: RM ${fmt(
-            summary.outstanding
-          )}\n\n${NON_ADVISORY_DISCLAIMER}`
+          summary.moneyCollected
+        )}\n• Cash Outflows (Expenses): RM ${fmt(
+          summary.recordedExpenses
+        )}\n• Net Cash Flow: RM ${fmt(
+          summary.cashAfterExpenses
+        )}\n• Unpaid Customer Balance: RM ${fmt(
+          summary.outstanding
+        )}\n\n${NON_ADVISORY_DISCLAIMER}`
         : `${title} (${sellerProfile.reportPeriodAnnual})\n• Gross Business Sales: RM ${fmt(
-            annualGrossSales
-          )}\n• Allowable Business Expenses: RM ${fmt(
-            annualAllowableExpenses
-          )}\n• Statutory Business Profit: RM ${fmt(
-            statutoryBusinessProfit
-          )}\n\n${NON_ADVISORY_DISCLAIMER}`;
+          annualGrossSales
+        )}\n• Allowable Business Expenses: RM ${fmt(
+          annualAllowableExpenses
+        )}\n• Statutory Business Profit: RM ${fmt(
+          statutoryBusinessProfit
+        )}\n\n${NON_ADVISORY_DISCLAIMER}`;
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
@@ -170,11 +196,10 @@ export function ExportReportModal() {
             <button
               type="button"
               onClick={() => setReportKind('monthly')}
-              className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
-                reportKind === 'monthly'
+              className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${reportKind === 'monthly'
                   ? 'bg-[#F3E8EA]/70 dark:bg-[#2D1B20] border-[#722F37] dark:border-[#A63A48]'
                   : 'bg-[#FAF8F6] dark:bg-[#121113] border-[#E7E2DD] dark:border-[#2E282C] hover:border-[#722F37]/40'
-              }`}
+                }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
@@ -192,11 +217,10 @@ export function ExportReportModal() {
             <button
               type="button"
               onClick={() => setReportKind('annual')}
-              className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
-                reportKind === 'annual'
+              className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${reportKind === 'annual'
                   ? 'bg-[#F3E8EA]/70 dark:bg-[#2D1B20] border-[#722F37] dark:border-[#A63A48]'
                   : 'bg-[#FAF8F6] dark:bg-[#121113] border-[#E7E2DD] dark:border-[#2E282C] hover:border-[#722F37]/40'
-              }`}
+                }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
@@ -216,18 +240,28 @@ export function ExportReportModal() {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+              disabled={isExporting !== null}
+              onClick={() => void handleDownloadPdf()}
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
             >
-              <Printer className="w-4 h-4" />
+              {isExporting === 'pdf' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Printer className="w-4 h-4" />
+              )}
               <span>Download PDF</span>
             </button>
             <button
               type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#121113] hover:bg-[#FAF8F6] dark:hover:bg-[#2D1B20] text-[#1F1A1C] dark:text-[#F4EFEA] text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+              disabled={isExporting !== null}
+              onClick={() => void handleExportCsv()}
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#121113] hover:bg-[#FAF8F6] dark:hover:bg-[#2D1B20] disabled:opacity-60 text-[#1F1A1C] dark:text-[#F4EFEA] text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
             >
-              <FileSpreadsheet className="w-4 h-4 text-[#2D6A4F] dark:text-[#40916C]" />
+              {isExporting === 'csv' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#2D6A4F] dark:text-[#40916C]" />
+              ) : (
+                <FileSpreadsheet className="w-4 h-4 text-[#2D6A4F] dark:text-[#40916C]" />
+              )}
               <span>Export CSV</span>
             </button>
             <button
@@ -306,10 +340,12 @@ export function ExportReportModal() {
                         B. Cash Outflows (Allowable Business Operating Expenses)
                       </td>
                     </tr>
-                    {summary.expenseBreakdown.map((cat) => (
+                    {(summary.expenseBreakdown || []).map((cat) => (
                       <tr key={cat.category}>
                         <td className="py-2 pr-4 pl-3 font-sans text-[#6B5E62]">
-                          {cat.category === 'Inventory Cost'
+                          {cat.category === 'Inventory' ||
+                            cat.category === 'Inventory Cost' ||
+                            cat.category === 'Ingredients'
                             ? 'Inventory Cost Receipts'
                             : cat.category}
                         </td>
@@ -366,30 +402,40 @@ export function ExportReportModal() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E7E2DD]/70">
-                        {transactions.map((tx) => (
-                          <tr key={tx.id}>
-                            <td className="py-2 pr-2 whitespace-nowrap text-[#6B5E62]">
-                              {tx.date}
-                            </td>
-                            <td className="py-2 px-2 font-semibold text-[#1F1A1C]">
-                              {tx.counterparty}
-                            </td>
-                            <td className="py-2 px-2 text-[#6B5E62] whitespace-nowrap">
-                              {tx.inputMethodLabel}
-                            </td>
+                        {transactions.length === 0 ? (
+                          <tr>
                             <td
-                              className={`py-2 px-2 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
-                                tx.type === 'sale' ? 'text-[#2D6A4F]' : 'text-[#722F37]'
-                              }`}
+                              colSpan={5}
+                              className="py-4 text-center text-[#6B5E62]"
                             >
-                              {tx.type === 'sale' ? '+' : '−'}
-                              {fmt(tx.paidAmount)}
-                            </td>
-                            <td className="py-2 pl-2 text-right whitespace-nowrap text-[#6B5E62] capitalize">
-                              {tx.needsReview ? 'Needs Review' : tx.paymentStatus}
+                              No transactions recorded yet.
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          transactions.map((tx) => (
+                            <tr key={tx.id}>
+                              <td className="py-2 pr-2 whitespace-nowrap text-[#6B5E62]">
+                                {tx.date}
+                              </td>
+                              <td className="py-2 px-2 font-semibold text-[#1F1A1C]">
+                                {tx.counterparty}
+                              </td>
+                              <td className="py-2 px-2 text-[#6B5E62] whitespace-nowrap">
+                                {tx.inputMethodLabel}
+                              </td>
+                              <td
+                                className={`py-2 px-2 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${tx.type === 'sale' ? 'text-[#2D6A4F]' : 'text-[#722F37]'
+                                  }`}
+                              >
+                                {tx.type === 'sale' ? '+' : '−'}
+                                {fmt(tx.paidAmount)}
+                              </td>
+                              <td className="py-2 pl-2 text-right whitespace-nowrap text-[#6B5E62] capitalize">
+                                {tx.needsReview ? 'Needs Review' : tx.paymentStatus}
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -412,35 +458,41 @@ export function ExportReportModal() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  {receiptPhotos.slice(0, 4).map((rcpt) => (
-                    <div
-                      key={rcpt.id}
-                      className="rounded-xl border border-[#E7E2DD] p-3 bg-[#FAF8F6] space-y-2"
-                    >
-                      <div className="aspect-[3/4] max-h-60 w-full overflow-hidden rounded-lg border border-[#E7E2DD] bg-white">
-                        <img
-                          src={rcpt.receiptImage}
-                          alt={`Grayscale receipt ${rcpt.receiptId}`}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover grayscale contrast-110"
-                        />
-                      </div>
-                      <div className="text-xs space-y-0.5">
-                        <div className="flex items-center justify-between font-mono font-bold text-[#1F1A1C]">
-                          <span>{rcpt.receiptId}</span>
-                          <span>RM {fmt(rcpt.totalAmount)}</span>
+                {receiptPhotos.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#E7E2DD] p-6 text-center text-xs text-[#6B5E62]">
+                    No receipt images attached for this period yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-4">
+                    {receiptPhotos.slice(0, 4).map((rcpt) => (
+                      <div
+                        key={rcpt.id}
+                        className="rounded-xl border border-[#E7E2DD] p-3 bg-[#FAF8F6] space-y-2"
+                      >
+                        <div className="aspect-[3/4] max-h-60 w-full overflow-hidden rounded-lg border border-[#E7E2DD] bg-white">
+                          <img
+                            src={rcpt.receiptImage!}
+                            alt={`Grayscale receipt ${rcpt.receiptId}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover grayscale contrast-110"
+                          />
                         </div>
-                        <p className="font-semibold text-[#1F1A1C] truncate">
-                          {rcpt.counterparty}
-                        </p>
-                        <p className="text-[11px] text-[#6B5E62]">
-                          {rcpt.date} · {rcpt.expenseCategory}
-                        </p>
+                        <div className="text-xs space-y-0.5">
+                          <div className="flex items-center justify-between font-mono font-bold text-[#1F1A1C]">
+                            <span>{rcpt.receiptId}</span>
+                            <span>RM {fmt(rcpt.totalAmount)}</span>
+                          </div>
+                          <p className="font-semibold text-[#1F1A1C] truncate">
+                            {rcpt.counterparty}
+                          </p>
+                          <p className="text-[11px] text-[#6B5E62]">
+                            {rcpt.date} · {rcpt.expenseCategory}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
 
                 <footer className="pt-4 border-t border-[#E7E2DD] text-[11px] text-[#6B5E62] leading-relaxed space-y-1">
                   <p className="font-semibold text-[#1F1A1C]">
@@ -572,25 +624,36 @@ export function ExportReportModal() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E7E2DD]/70">
-                      {annualReceiptIndex.map((row) => (
-                        <tr key={`${row.receiptId}-${row.date}`}>
-                          <td className="py-2 pr-2 font-mono font-bold text-[#722F37] whitespace-nowrap">
-                            {row.receiptId}
-                          </td>
-                          <td className="py-2 px-2 text-[#6B5E62] whitespace-nowrap">
-                            {row.date}
-                          </td>
-                          <td className="py-2 px-2 font-medium text-[#1F1A1C]">
-                            {row.store}
-                          </td>
-                          <td className="py-2 px-2 text-[#6B5E62]">
-                            {row.category}
-                          </td>
-                          <td className="py-2 pl-2 text-right font-mono tabular-nums font-semibold text-[#1F1A1C] whitespace-nowrap">
-                            {fmt(row.amount)}
+                      {annualReceiptIndex.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            className="py-4 text-center text-[#6B5E62]"
+                          >
+                            No receipts recorded yet.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        annualReceiptIndex.map((row) => (
+                          <tr key={`${row.receiptId}-${row.date}`}>
+                            <td className="py-2 pr-2 font-mono font-bold text-[#722F37] whitespace-nowrap">
+                              {row.receiptId}
+                            </td>
+                            <td className="py-2 px-2 text-[#6B5E62] whitespace-nowrap">
+                              {row.date}
+                            </td>
+                            <td className="py-2 px-2 font-medium text-[#1F1A1C]">
+                              {row.store}
+                            </td>
+                            <td className="py-2 px-2 text-[#6B5E62]">
+                              {row.category}
+                            </td>
+                            <td className="py-2 pl-2 text-right font-mono tabular-nums font-semibold text-[#1F1A1C] whitespace-nowrap">
+                              {fmt(row.amount)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -611,4 +674,4 @@ export function ExportReportModal() {
       </div>
     </div>
   );
-}
+}

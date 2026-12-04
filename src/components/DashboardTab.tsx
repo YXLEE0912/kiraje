@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Loader2,
   MessageSquare,
   Package,
   Plus,
@@ -29,10 +30,13 @@ export function DashboardTab() {
     t,
     summary,
     prepData,
+    inventoryData,
     skuMargins,
     markOrderPaid,
     setActiveTab,
     sellerProfile,
+    isLoadingData,
+    isMutating,
   } = useSuaraKira();
 
   const [remindOrder, setRemindOrder] = useState<Transaction | null>(null);
@@ -43,9 +47,15 @@ export function DashboardTab() {
     setCheckedSkus((prev) => ({ ...prev, [skuId]: !prev[skuId] }));
   };
 
-  const visibleMargins = skuMargins.filter((item) =>
+  const visibleMargins = (skuMargins || []).filter((item) =>
     skuFilter === 'all' ? true : item.group === skuFilter
   );
+
+  const stockItems = inventoryData?.stockItems || [];
+  const lowStockCount =
+    stockItems.length > 0
+      ? (inventoryData?.lowStock || []).length
+      : prepData?.shoppingAlertsCount || 0;
 
   return (
     <div className="space-y-6 pb-10">
@@ -72,6 +82,13 @@ export function DashboardTab() {
           <span>{t.dashboard.quickAddOrder}</span>
         </button>
       </section>
+
+      {isLoadingData && (
+        <div className="flex items-center gap-2.5 px-4 py-3 rounded-2xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-xs font-semibold text-[#6B5E62] dark:text-[#A89CA0]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#722F37] dark:text-[#E2B485]" />
+          <span>{t.common.loading}</span>
+        </div>
+      )}
 
       {/* 4 Cash-Basis Metric Cards */}
       <section
@@ -178,11 +195,11 @@ export function DashboardTab() {
               </div>
             </div>
 
-            {prepData.shoppingAlertsCount > 0 && (
+            {lowStockCount > 0 && (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
                 <AlertTriangle className="w-3.5 h-3.5" />
                 <span className="tabular-nums">
-                  {prepData.shoppingAlertsCount} {t.dashboard.buyAlert}
+                  {lowStockCount} {t.dashboard.buyAlert}
                 </span>
               </span>
             )}
@@ -194,43 +211,54 @@ export function DashboardTab() {
               <p className="text-xs font-bold text-[#6B5E62] dark:text-[#A89CA0]">
                 {t.dashboard.bakeQueue}
               </p>
-              <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C]">
-                {prepData.bakeQueue.map((item) => {
-                  const done = Boolean(checkedSkus[item.skuId]);
-                  return (
-                    <button
-                      key={item.skuId}
-                      type="button"
-                      onClick={() => toggleSkuDone(item.skuId)}
-                      className="w-full py-2.5 min-h-[44px] flex items-center justify-between gap-3 text-left cursor-pointer group"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                            done
-                              ? 'bg-[#2D6A4F] dark:bg-[#40916C] border-[#2D6A4F] dark:border-[#40916C] text-white'
-                              : 'border-[#D4A373] dark:border-[#E2B485]/60 group-hover:border-[#722F37]'
-                          }`}
-                        >
-                          {done && <Check className="w-3.5 h-3.5" />}
+              {prepData.bakeQueue.length === 0 ? (
+                <div className="py-6 px-4 text-center rounded-xl bg-[#FAF8F6] dark:bg-[#121113] border border-[#E7E2DD] dark:border-[#2E282C]">
+                  <p className="text-xs font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
+                    {t.dashboard.emptyPrepTitle}
+                  </p>
+                  <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] mt-1">
+                    {t.dashboard.emptyPrepBody}
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C]">
+                  {prepData.bakeQueue.map((item) => {
+                    const done = Boolean(checkedSkus[item.skuId]);
+                    return (
+                      <button
+                        key={item.skuId}
+                        type="button"
+                        onClick={() => toggleSkuDone(item.skuId)}
+                        className="w-full py-2.5 min-h-[44px] flex items-center justify-between gap-3 text-left cursor-pointer group"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                              done
+                                ? 'bg-[#2D6A4F] dark:bg-[#40916C] border-[#2D6A4F] dark:border-[#40916C] text-white'
+                                : 'border-[#D4A373] dark:border-[#E2B485]/60 group-hover:border-[#722F37]'
+                            }`}
+                          >
+                            {done && <Check className="w-3.5 h-3.5" />}
+                          </span>
+                          <span
+                            className={`text-sm font-medium truncate ${
+                              done
+                                ? 'line-through text-[#6B5E62] dark:text-[#A89CA0]'
+                                : 'text-[#1F1A1C] dark:text-[#F4EFEA]'
+                            }`}
+                          >
+                            {item.name}
+                          </span>
                         </span>
-                        <span
-                          className={`text-sm font-medium truncate ${
-                            done
-                              ? 'line-through text-[#6B5E62] dark:text-[#A89CA0]'
-                              : 'text-[#1F1A1C] dark:text-[#F4EFEA]'
-                          }`}
-                        >
-                          {item.name}
+                        <span className="font-mono tabular-nums text-sm font-bold text-[#722F37] dark:text-[#E2B485] whitespace-nowrap shrink-0">
+                          × {item.quantity}
                         </span>
-                      </span>
-                      <span className="font-mono tabular-nums text-sm font-bold text-[#722F37] dark:text-[#E2B485] whitespace-nowrap shrink-0">
-                        × {item.quantity}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Calculated Required Stock & Inventory Alerts */}
@@ -239,36 +267,75 @@ export function DashboardTab() {
                 <Package className="w-3.5 h-3.5" />
                 <span>{t.dashboard.ingredientsNeeded}</span>
               </div>
-              <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C] max-h-[290px] overflow-y-auto pr-1">
-                {prepData.shoppingList.map((ing) => (
-                  <div
-                    key={ing.key}
-                    className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] truncate">
-                        {ing.label}
-                      </p>
-                      <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] font-mono tabular-nums">
-                        {t.dashboard.needLabel} {ing.required}
-                        {ing.unit} · {t.dashboard.stockLabel} {ing.inPantry}
-                        {ing.unit}
-                      </p>
+              {stockItems.length > 0 ? (
+                <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C] max-h-[290px] overflow-y-auto pr-1">
+                  {stockItems.map((item) => (
+                    <div
+                      key={item.stockItemId}
+                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] truncate">
+                          {item.name}
+                        </p>
+                        <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] font-mono tabular-nums">
+                          {t.dashboard.stockLabel} {item.stockQty} ·{' '}
+                          {t.dashboard.reorderAtLabel} {item.reorderAt}
+                        </p>
+                      </div>
+                      {item.lowStock ? (
+                        <span className="font-mono tabular-nums font-bold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
+                          {t.dashboard.buyAlert}
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-[#2D6A4F] dark:text-[#40916C] whitespace-nowrap shrink-0">
+                          {t.dashboard.okLabel}
+                        </span>
+                      )}
                     </div>
-                    {ing.needsShopping ? (
-                      <span className="font-mono tabular-nums font-bold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
-                        {t.dashboard.restockPrefix}
-                        {ing.deficit}
-                        {ing.unit}
-                      </span>
-                    ) : (
-                      <span className="font-semibold text-[#2D6A4F] dark:text-[#40916C] whitespace-nowrap shrink-0">
-                        {t.dashboard.okLabel}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : prepData.shoppingList.length > 0 ? (
+                <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C] max-h-[290px] overflow-y-auto pr-1">
+                  {prepData.shoppingList.map((ing) => (
+                    <div
+                      key={ing.key}
+                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] truncate">
+                          {ing.label}
+                        </p>
+                        <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] font-mono tabular-nums">
+                          {t.dashboard.needLabel} {ing.required}
+                          {ing.unit} · {t.dashboard.stockLabel} {ing.inPantry}
+                          {ing.unit}
+                        </p>
+                      </div>
+                      {ing.needsShopping ? (
+                        <span className="font-mono tabular-nums font-bold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
+                          {t.dashboard.restockPrefix}
+                          {ing.deficit}
+                          {ing.unit}
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-[#2D6A4F] dark:text-[#40916C] whitespace-nowrap shrink-0">
+                          {t.dashboard.okLabel}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-6 px-4 text-center rounded-xl bg-[#FAF8F6] dark:bg-[#121113] border border-[#E7E2DD] dark:border-[#2E282C]">
+                  <p className="text-xs font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
+                    {t.dashboard.emptyStockTitle}
+                  </p>
+                  <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] mt-1">
+                    {t.dashboard.emptyStockBody}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -363,8 +430,9 @@ export function DashboardTab() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => markOrderPaid(order.id)}
-                          className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] dark:bg-[#40916C] dark:hover:bg-[#357A5B] active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap cursor-pointer"
+                          disabled={isMutating}
+                          onClick={() => void markOrderPaid(order.id)}
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] dark:bg-[#40916C] dark:hover:bg-[#357A5B] disabled:opacity-60 active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                           <span>{t.dashboard.markPaid}</span>
@@ -438,33 +506,46 @@ export function DashboardTab() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7E2DD]/70 dark:divide-[#2E282C]">
-              {visibleMargins.map((sku) => (
-                <tr
-                  key={sku.skuId}
-                  className="hover:bg-[#FAF8F6] dark:hover:bg-[#121113]/50 transition-colors"
-                >
-                  <td className="py-3 pr-4 font-medium text-[#1F1A1C] dark:text-[#F4EFEA]">
-                    {sku.name}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA] whitespace-nowrap">
-                    RM {sku.unitPrice.toFixed(2)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-[#6B5E62] dark:text-[#A89CA0] whitespace-nowrap">
-                    RM {sku.estimatedCost.toFixed(2)}
-                  </td>
-                  <td className="py-3 pl-3 text-right whitespace-nowrap">
-                    <span className="inline-flex items-center justify-end gap-2 font-mono tabular-nums font-bold text-[#2D6A4F] dark:text-[#40916C]">
-                      <span>{sku.marginPct}%</span>
-                      <span className="hidden sm:inline-block w-14 h-1.5 rounded-full bg-[#E7E2DD] dark:bg-[#2E282C] overflow-hidden">
-                        <span
-                          className="block h-full bg-[#2D6A4F] dark:bg-[#40916C] rounded-full"
-                          style={{ width: `${sku.marginPct}%` }}
-                        />
-                      </span>
-                    </span>
+              {visibleMargins.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="py-8 text-center text-xs text-[#6B5E62] dark:text-[#A89CA0]"
+                  >
+                    {t.dashboard.emptyMargins}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                visibleMargins.map((sku) => (
+                  <tr
+                    key={sku.skuId}
+                    className="hover:bg-[#FAF8F6] dark:hover:bg-[#121113]/50 transition-colors"
+                  >
+                    <td className="py-3 pr-4 font-medium text-[#1F1A1C] dark:text-[#F4EFEA]">
+                      {sku.name}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA] whitespace-nowrap">
+                      RM {Number(sku.unitPrice || 0).toFixed(2)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-[#6B5E62] dark:text-[#A89CA0] whitespace-nowrap">
+                      RM {Number(sku.estimatedCost || 0).toFixed(2)}
+                    </td>
+                    <td className="py-3 pl-3 text-right whitespace-nowrap">
+                      <span className="inline-flex items-center justify-end gap-2 font-mono tabular-nums font-bold text-[#2D6A4F] dark:text-[#40916C]">
+                        <span>{sku.marginPct}%</span>
+                        <span className="hidden sm:inline-block w-14 h-1.5 rounded-full bg-[#E7E2DD] dark:bg-[#2E282C] overflow-hidden">
+                          <span
+                            className="block h-full bg-[#2D6A4F] dark:bg-[#40916C] rounded-full"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, sku.marginPct))}%`,
+                            }}
+                          />
+                        </span>
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
