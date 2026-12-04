@@ -274,3 +274,17 @@ def patch_transaction(tx_id: str, patch: TransactionPatch, db: Session = Depends
     db.commit()
     db.refresh(row)
     return to_transaction(row)
+
+
+@router.delete("/{tx_id}", status_code=204)
+def delete_transaction(tx_id: str, db: Session = Depends(get_db)):
+    """Remove a transaction and its line items (frontend Buku Tunai delete button).
+    The linked Receipt (if any) is kept — it remains in GET /api/receipts as the
+    supplier-invoice record; only the ledger row goes. 404 on unknown id."""
+    row = db.get(TxRow, tx_id)
+    if row is None:
+        raise HTTPException(404, "transaction_not_found")
+    db.query(TransactionItem).filter(TransactionItem.transaction_id == tx_id).delete()
+    db.delete(row)
+    db.commit()
+    return None
