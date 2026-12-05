@@ -371,9 +371,82 @@ function CsvBatchConfirmationCard({
   messageId: string;
   draft: CsvBatchDraft;
 }) {
-  const { saveCsvBatchDraft, cancelChatDraft, setActiveTab, isMutating, t } =
+  const { saveCsvBatchDraft, cancelChatDraft, setActiveTab, isMutating, skuMargins, t } =
     useSuaraKira();
   const [rows, setRows] = useState(draft.rows);
+
+  const updateRowSku = (rowIdx: number, itemIdx: number, skuId: string) => {
+    const chosen = skuMargins.find((m) => m.skuId === skuId);
+    if (!chosen) return;
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx
+          ? {
+              ...r,
+              items: r.items.map((it, j) =>
+                j === itemIdx
+                  ? { ...it, skuId: chosen.skuId, name: chosen.name, unitPrice: chosen.unitPrice }
+                  : it
+              ),
+            }
+          : r
+      )
+    );
+  };
+
+  const updateRowQty = (rowIdx: number, itemIdx: number, nextQty: number) => {
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx
+          ? {
+              ...r,
+              items: r.items.map((it, j) =>
+                j === itemIdx ? { ...it, quantity: Math.max(1, nextQty) } : it
+              ),
+            }
+          : r
+      )
+    );
+  };
+
+  const updateRowPrice = (rowIdx: number, itemIdx: number, nextPrice: number) => {
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx
+          ? {
+              ...r,
+              items: r.items.map((it, j) =>
+                j === itemIdx ? { ...it, unitPrice: Math.max(0, nextPrice) } : it
+              ),
+            }
+          : r
+      )
+    );
+  };
+
+  const removeRowItem = (rowIdx: number, itemIdx: number) => {
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx ? { ...r, items: r.items.filter((_, j) => j !== itemIdx) } : r
+      )
+    );
+  };
+
+  const addRowItem = (rowIdx: number) => {
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx
+          ? {
+              ...r,
+              items: [
+                ...r.items,
+                { skuId: '', name: 'New item', quantity: 1, unitPrice: 0, lineTotal: 0 },
+              ],
+            }
+          : r
+      )
+    );
+  };
 
   if (draft.status === 'saved') {
     const count = draft.rows.filter((r) => r.included).length;
@@ -490,9 +563,88 @@ function CsvBatchConfirmationCard({
                   </select>
                 </div>
 
-                <p className="text-xs text-[#6B5E62] dark:text-[#A89CA0]">
-                  {row.items.map((it) => `${it.name} × ${it.quantity}`).join(', ')}
-                </p>
+                <div className="space-y-1.5">
+                  {row.items.map((it, itemIdx) => (
+                    <div key={itemIdx} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <select
+                          value={it.skuId || ''}
+                          aria-label={`Product for ${it.name} in row ${idx + 1}`}
+                          onChange={(e) => updateRowSku(idx, itemIdx, e.target.value)}
+                          className="flex-1 min-h-[30px] px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-xs font-medium text-[#1F1A1C] dark:text-[#F4EFEA] min-w-0"
+                        >
+                          <option value="">- Unassigned ({it.name}) -</option>
+                          <optgroup label="Butter Biscoff">
+                            {skuMargins.filter((c) => c.baseName === 'Butter Biscoff').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Chocolate Chip">
+                            {skuMargins.filter((c) => c.baseName === 'Chocolate Chip').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="M&M Chocolate Chip">
+                            {skuMargins.filter((c) => c.baseName === 'M&M Chocolate Chip').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Vanilla Chip">
+                            {skuMargins.filter((c) => c.baseName === 'Vanilla Chip').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Soft Cookies">
+                            {skuMargins.filter((c) => c.group === 'soft').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                        </select>
+                        {row.items.length > 1 && (
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-label={`Remove ${it.name} from row ${idx + 1}`}
+                            onClick={() => removeRowItem(idx, itemIdx)}
+                            className="min-h-[28px] px-2 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] cursor-pointer"
+                          >
+                            X
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          step="1"
+                          value={it.quantity}
+                          aria-label={`Quantity for ${it.name}`}
+                          onChange={(e) => updateRowQty(idx, itemIdx, Math.floor(Number(e.target.value) || 1))}
+                          className="w-14 text-center px-1 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
+                        />
+                        <span className="text-[#6B5E62] dark:text-[#A89CA0]">x RM</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.50"
+                          value={it.unitPrice}
+                          aria-label={`Unit price for ${it.name}`}
+                          onChange={(e) => updateRowPrice(idx, itemIdx, Number(e.target.value) || 0)}
+                          className="w-16 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    aria-label={`Add item to row ${idx + 1}`}
+                    onClick={() => addRowItem(idx)}
+                    className="inline-flex items-center gap-1 min-h-[28px] px-2.5 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    + Add item
+                  </button>
+                </div>
                 <p className="text-[11px] font-mono tabular-nums text-[#2D6A4F] dark:text-[#40916C] font-semibold">
                   {formatMathFormula(row.items)}
                 </p>
