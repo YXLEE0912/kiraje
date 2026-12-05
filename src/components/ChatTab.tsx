@@ -639,12 +639,14 @@ function ReceiptConfirmationCard({
                   </button>
                 </div>
               </div>
-              <div className="grid grid-cols-[auto_1fr_auto] gap-1.5 text-[10px] font-semibold text-[#6B5E62] dark:text-[#A89CA0] uppercase tracking-wide">
-                <span>Qty</span>
-                <span className="text-right pr-1">Unit Cost (RM)</span>
+              <div className="flex items-end justify-between gap-2 text-[10px] font-semibold text-[#6B5E62] dark:text-[#A89CA0] uppercase tracking-wide">
+                <div className="flex items-end gap-1.5">
+                  <span>Qty</span>
+                  <span>Unit Cost (RM)</span>
+                </div>
                 <span className="w-20 text-right">Total (RM)</span>
               </div>
-              <div className="grid grid-cols-[auto_1fr_auto] gap-1.5 items-center">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {(li.quantity ?? 0) > 0 && (
                     <input
