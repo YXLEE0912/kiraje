@@ -36,7 +36,7 @@ function OrderConfirmationCard({
   messageId: string;
   draft: OrderDraft;
 }) {
-  const { saveOrderDraft, cancelChatDraft, setActiveTab, isMutating, t } =
+  const { saveOrderDraft, cancelChatDraft, setActiveTab, isMutating, skuMargins, t } =
     useSuaraKira();
 
   const [customer, setCustomer] = useState(draft.customer ?? '');
@@ -85,6 +85,18 @@ function OrderConfirmationCard({
     setItems((prev) =>
       prev.map((it, i) =>
         i === idx ? { ...it, unitPrice: Math.max(0, nextPrice) } : it
+      )
+    );
+  };
+
+  const updateItemSku = (idx: number, skuId: string) => {
+    const chosen = skuMargins.find((m) => m.skuId === skuId);
+    if (!chosen) return;
+    setItems((prev) =>
+      prev.map((it, i) =>
+        i === idx
+          ? { ...it, skuId: chosen.skuId, name: chosen.name, unitPrice: chosen.unitPrice }
+          : it
       )
     );
   };
@@ -176,9 +188,39 @@ function OrderConfirmationCard({
               key={`${item.skuId}-${idx}`}
               className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
             >
-              <span className="text-xs sm:text-sm font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] min-w-0 truncate">
-                {item.name}
-              </span>
+              <select
+                value={item.skuId || ''}
+                aria-label={`Product for ${item.name}`}
+                onChange={(e) => updateItemSku(idx, e.target.value)}
+                className="flex-1 min-h-[36px] px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-xs sm:text-sm font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] min-w-0"
+              >
+                <option value="">- Unassigned ({item.name}) -</option>
+                <optgroup label="Butter Biscoff">
+                  {skuMargins.filter((c) => c.baseName === 'Butter Biscoff').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Chocolate Chip">
+                  {skuMargins.filter((c) => c.baseName === 'Chocolate Chip').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="M&M Chocolate Chip">
+                  {skuMargins.filter((c) => c.baseName === 'M&M Chocolate Chip').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Vanilla Chip">
+                  {skuMargins.filter((c) => c.baseName === 'Vanilla Chip').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Soft Cookies">
+                  {skuMargins.filter((c) => c.group === 'soft').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+              </select>
 
               <div className="flex items-center gap-2 shrink-0">
                 {/* +/- Stepper */}
