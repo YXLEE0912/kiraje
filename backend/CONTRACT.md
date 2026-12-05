@@ -286,6 +286,7 @@ Response `AssistantAnswer`:
  "citations": null, "includeDisclaimer": false}
 ```
 Tax/loan questions return `includeDisclaimer: true` and `citations: [{"label": "TEKUN Nasional", "url": "https://www.tekun.gov.my"}]`.
+Additive v2 field: `fallbackReason` (`"ilmu_unavailable"` or `null`) — set when ILMU is down/rejected by the number guard and the text is the Python template answer built from the facts. The endpoint never returns 5xx for ILMU trouble; quota/transport errors are logged (no content) like ingest. Every number in the answer is checked against the facts (number guard); a failing answer is discarded in favour of the template. Period detected from the question: today / this week (default, Mon–Sun) / this month.
 
 ### GET /api/export/csv
 Query: `weekStart` (ISO date, optional; default = current week). Response: `text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="kiraje-week-2026-11-23.csv"`. Same 12 columns as `generateCashBookCsv`, weekly rows only.

@@ -343,6 +343,9 @@ class AssistantAnswer(Camel):
     text: str
     citations: list[Citation] | None = None
     include_disclaimer: bool = False
+    # NEW (additive, assistant): set when ILMU was skipped/failed and the text is
+    # the Python template answer ("ilmu_unavailable"); null for a normal answer.
+    fallback_reason: str | None = None
 
 
 if __name__ == "__main__":  # python -m app.schemas : contract self-check
