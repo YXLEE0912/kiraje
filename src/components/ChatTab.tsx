@@ -489,7 +489,7 @@ function ReceiptConfirmationCard({
   messageId: string;
   draft: ReceiptDraft;
 }) {
-  const { saveReceiptDraft, cancelChatDraft, setActiveTab, isMutating, stockItems, t } =
+  const { saveReceiptDraft, cancelChatDraft, setActiveTab, isMutating, stockItems, skuMargins, t } =
     useSuaraKira();
   const [storeName, setStoreName] = useState(draft.storeName);
   const [date, setDate] = useState(draft.date);
@@ -603,15 +603,15 @@ function ReceiptConfirmationCard({
                   value={li.stockItemId || ''}
                   aria-label={`Stock item for ${li.name}`}
                   onChange={(e) => {
-                    const chosen = stockItems.find(
-                      (s) => s.stockItemId === e.target.value
+                    const chosen = skuMargins.find(
+                      (c) => c.skuId === e.target.value
                     );
                     setLineItems((prev) =>
                       prev.map((row, i) =>
                         i === idx
                           ? {
                               ...row,
-                              stockItemId: chosen?.stockItemId ?? null,
+                              stockItemId: chosen?.skuId ?? null,
                               name: chosen?.name ?? row.name,
                             }
                           : row
@@ -621,11 +621,41 @@ function ReceiptConfirmationCard({
                   className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#1F1A1C] dark:text-[#F4EFEA] font-medium"
                 >
                   <option value="">- Unassigned ({li.name}) -</option>
-                  {stockItems.map((s) => (
-                    <option key={s.stockItemId} value={s.stockItemId}>
-                      {s.name} (cost RM {s.estimatedCost.toFixed(2)})
-                    </option>
-                  ))}
+                  <optgroup label="Butter Biscoff">
+                    {skuMargins.filter((c) => c.baseName === 'Butter Biscoff').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Chocolate Chip">
+                    {skuMargins.filter((c) => c.baseName === 'Chocolate Chip').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="M&M Chocolate Chip">
+                    {skuMargins.filter((c) => c.baseName === 'M&M Chocolate Chip').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Vanilla Chip">
+                    {skuMargins.filter((c) => c.baseName === 'Vanilla Chip').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Soft Cookies">
+                    {skuMargins.filter((c) => c.group === 'soft').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
@@ -720,6 +750,20 @@ function ReceiptConfirmationCard({
             </div>
           ))}
           <div className="px-3 py-2.5 flex items-center justify-between bg-white dark:bg-[#1C191C] rounded-b-xl text-xs">
+            <button
+              type="button"
+              disabled={isMutating}
+              aria-label="Add a new line"
+              onClick={() =>
+                setLineItems((prev) => [
+                  ...prev,
+                  { name: '', amount: 0, stockItemId: null, quantity: 1, unitPrice: 0 },
+                ])
+              }
+              className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1.5 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] text-xs font-semibold cursor-pointer disabled:opacity-60"
+            >
+              + Add line
+            </button>
             <span className="font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
               {t.chat.receiptTotal}
             </span>
