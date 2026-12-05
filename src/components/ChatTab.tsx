@@ -640,14 +640,18 @@ function ReceiptConfirmationCard({
                 </div>
               </div>
               <div className="flex items-end justify-between gap-2 text-[10px] font-semibold text-[#6B5E62] dark:text-[#A89CA0] uppercase tracking-wide">
-                <div className="flex items-end gap-1.5">
+                <div className="flex flex-col">
                   <span>Qty</span>
+                </div>
+                <div className="flex flex-col">
                   <span>Unit Cost (RM)</span>
                 </div>
-                <span className="w-20 text-right">Total (RM)</span>
+                <div className="flex flex-col">
+                  <span className="w-20 text-right">Total (RM)</span>
+                </div>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-end justify-between gap-2">
+                <div className="flex items-end gap-1.5 min-w-0">
                   {(li.quantity ?? 0) > 0 && (
                     <input
                       type="number"
