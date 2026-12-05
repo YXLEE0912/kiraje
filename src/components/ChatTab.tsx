@@ -663,9 +663,27 @@ function ReceiptConfirmationCard({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {(li.quantity ?? 0) > 0 && (
-                    <span className="text-[#6B5E62] dark:text-[#A89CA0] tabular-nums">
-                      x{li.quantity}
-                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      step="1"
+                      value={li.quantity ?? 1}
+                      aria-label={`Quantity for ${li.name}`}
+                      onChange={(e) => {
+                        const nextQty = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                        setLineItems((prev) =>
+                          prev.map((row, i) => {
+                            if (i !== idx) return row;
+                            return {
+                              ...row,
+                              quantity: nextQty,
+                              amount: Number(((row.unitPrice ?? 0) * nextQty).toFixed(2)) || row.amount,
+                            };
+                          })
+                        );
+                      }}
+                      className="w-14 text-center px-1 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
+                    />
                   )}
                   {(li.unitPrice ?? 0) > 0 && (
                     <input
