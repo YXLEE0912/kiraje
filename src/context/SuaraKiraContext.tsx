@@ -24,6 +24,7 @@ import {
   DashboardSummary,
   InventorySummary,
   OrderDraft,
+  StockSummaryItem,
   PrepAndShoppingList,
   ReceiptDraft,
   SellerProfile,
@@ -103,6 +104,7 @@ interface SuaraKiraContextValue {
   summary: DashboardSummary;
   prepData: PrepAndShoppingList;
   inventoryData: InventorySummary;
+  stockItems: StockSummaryItem[];
   skuMargins: SkuMargin[];
   sellerProfile: SellerProfile;
   setSellerProfile: React.Dispatch<React.SetStateAction<SellerProfile>>;
@@ -881,6 +883,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
         summary,
         prepData,
         inventoryData,
+        stockItems: inventoryData?.stockItems ?? [],
         skuMargins,
         sellerProfile,
         setSellerProfile,
