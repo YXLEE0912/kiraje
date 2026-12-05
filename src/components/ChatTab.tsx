@@ -630,27 +630,6 @@ function ReceiptConfirmationCard({
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    disabled={isMutating || (li.quantity ?? 0) < 2}
-                    aria-label={`Split ${li.name} into two lines`}
-                    title="Split into two lines (half the quantity each)"
-                    onClick={() =>
-                      setLineItems((prev) => {
-                        const qty = li.quantity ?? 1;
-                        const half = Math.floor(qty / 2);
-                        if (half < 1) return prev;
-                        const rest = qty - half;
-                        const unit = qty > 0 ? li.amount / qty : li.amount;
-                        const first = { ...li, quantity: half, amount: Number((unit * half).toFixed(2)) };
-                        const second = { ...li, quantity: rest, amount: Number((unit * rest).toFixed(2)) };
-                        return [...prev.slice(0, idx), first, second, ...prev.slice(idx + 1)];
-                      })
-                    }
-                    className="min-h-[28px] px-2 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#6B5E62] dark:text-[#A89CA0] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] cursor-pointer disabled:opacity-40"
-                  >
-                    Split
-                  </button>
-                  <button
-                    type="button"
                     disabled={isMutating}
                     aria-label={`Remove ${li.name}`}
                     onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
@@ -658,6 +637,13 @@ function ReceiptConfirmationCard({
                   >
                     X
                   </button>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#6B5E62] dark:text-[#A89CA0] uppercase tracking-wide">
+                <span>Qty</span>
+                <div className="flex items-center gap-2">
+                  <span>Unit Cost (RM)</span>
+                  <span className="w-20 text-right">Total (RM)</span>
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2">
