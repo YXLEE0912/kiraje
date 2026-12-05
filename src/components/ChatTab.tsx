@@ -705,8 +705,7 @@ function ReceiptConfirmationCard({
                       className="w-14 text-center px-1 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
                     />
                   )}
-                  {(li.unitPrice ?? 0) > 0 && (
-                    <input
+                  <input
                       type="number"
                       min={0}
                       step="0.50"
@@ -728,7 +727,6 @@ function ReceiptConfirmationCard({
                       }}
                       className="w-16 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
                     />
-                  )}
                 </div>
                 <input
                   type="number"
