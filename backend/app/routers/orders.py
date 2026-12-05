@@ -15,8 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.db import get_db
-from app.models import Transaction as TxRow
-from app.schemas import Transaction
+from app.models import Transaction as TxRow, TransactionAudit
+from app.schemas import AuditEntry, Transaction
 
 router = APIRouter(prefix="/api")
 
@@ -74,6 +74,10 @@ def to_transaction(row: TxRow) -> Transaction:
         math_verified=row.math_verified,
         created_at=row.created_at,
         paid_at=row.paid_at,
+        audit=[AuditEntry(changed_at=a.changed_at, summary=a.summary, field=a.field,
+                          old_value=a.old_value, new_value=a.new_value)
+               for a in sorted(row.audits, key=lambda a: a.id)
+               ] if getattr(row, "audits", None) else [],
     )
 
 

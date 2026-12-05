@@ -58,6 +58,11 @@ def seed(db, data_file: Path = DATA_FILE) -> dict[str, int]:
         obj.estimated_cost = _r(s["estimated_cost"])
         obj.stock_qty = s.get("stock_qty", 0)
         obj.reorder_at = s.get("reorder_at", 0)
+        # v2 edit support: opening position (pre-receipt stock/cost) so receipt
+        # edits can recompute the weighted average exactly. Defaults: stock_qty
+        # at the same cost when not given (seeded stock IS the opening position).
+        obj.opening_qty = s.get("opening_qty", s.get("stock_qty", 0))
+        obj.opening_cost = s.get("opening_cost", s["estimated_cost"])
         db.add(obj)
 
     # ---- products (what customers order, linked to the stock item they resell)

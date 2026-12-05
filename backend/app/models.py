@@ -29,6 +29,11 @@ class StockItem(Base):
     estimated_cost: Mapped[float] = mapped_column(Numeric(10, 2), default=0)  # weighted-average buy price
     stock_qty: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # units on hand (may go < 0)
     reorder_at: Mapped[float] = mapped_column(Numeric(12, 2), default=0)  # low-stock threshold
+    # v2 edit support: stock/cost BEFORE any receipts, so a receipt edit can recompute
+    # the weighted-average cost exactly from history. Needs DB recreate (create_all
+    # won't ALTER existing tables) — set by seed.py.
+    opening_qty: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+    opening_cost: Mapped[float | None] = mapped_column(Numeric(10, 2))  # null -> estimated_cost fallback
     products: Mapped[list[Product]] = relationship(back_populates="stock_item")
 
 
@@ -98,6 +103,7 @@ class Transaction(Base):
     paid_at: Mapped[datetime | None] = mapped_column(DateTime)  # null unless fully paid
     items: Mapped[list[TransactionItem]] = relationship(cascade="all, delete-orphan")
     receipt: Mapped[Receipt | None] = relationship()
+    audits: Mapped[list[TransactionAudit]] = relationship()  # v2: seller-edit trail
     # pendingDays is derived (now - created_at) while unpaid; proofImage is never stored.
 
 
@@ -110,6 +116,19 @@ class TransactionItem(Base):
     quantity: Mapped[int] = mapped_column(Integer)
     unit_price: Mapped[float] = mapped_column(Numeric(10, 2))
     line_total: Mapped[float] = mapped_column(Numeric(10, 2))
+
+
+class TransactionAudit(Base):
+    """One row per seller edit via PATCH /api/transactions/{tx_id}: what changed,
+    old → new. Timestamped; appended (never rewritten)."""
+    __tablename__ = "transaction_audit"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    transaction_id: Mapped[str] = mapped_column(ForeignKey("transactions.id"), index=True)
+    changed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    summary: Mapped[str] = mapped_column(Text)  # "Seller updated order: Matcha Soft Cookie 3 → 4"
+    field: Mapped[str] = mapped_column(String)  # "items" | "payment" | "receipt_lines" | ...
+    old_value: Mapped[str | None] = mapped_column(Text)  # JSON snapshot of the field before
+    new_value: Mapped[str | None] = mapped_column(Text)  # JSON snapshot after
 
 
 class SellerProfile(Base):
