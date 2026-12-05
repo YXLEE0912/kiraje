@@ -489,7 +489,7 @@ function ReceiptConfirmationCard({
   messageId: string;
   draft: ReceiptDraft;
 }) {
-  const { saveReceiptDraft, cancelChatDraft, setActiveTab, isMutating, t } =
+  const { saveReceiptDraft, cancelChatDraft, setActiveTab, isMutating, stockItems, t } =
     useSuaraKira();
   const [storeName, setStoreName] = useState(draft.storeName);
   const [date, setDate] = useState(draft.date);
@@ -594,31 +594,121 @@ function ReceiptConfirmationCard({
           </label>
         </div>
 
-        <div className="rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] divide-y divide-[#E7E2DD] dark:divide-[#2E282C] bg-[#FAF8F6]/60 dark:bg-[#121113]/50">
+        <div className="rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] divide-y divide-[#E7E2DD] dark:border-[#2E282C] bg-[#FAF8F6]/60 dark:bg-[#121113]/50">
           {lineItems.map((li, idx) => (
-            <div
-              key={idx}
-              className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-            >
-              <span className="font-medium text-[#1F1A1C] dark:text-[#F4EFEA] truncate">
-                {li.name}
-              </span>
-              <input
-                type="number"
-                min={0}
-                step="0.50"
-                value={li.amount}
-                aria-label={`Price for ${li.name}`}
-                onChange={(e) => {
-                  const next = Math.max(0, Number(e.target.value) || 0);
-                  setLineItems((prev) =>
-                    prev.map((row, i) =>
-                      i === idx ? { ...row, amount: next } : row
-                    )
-                  );
-                }}
-                className="w-20 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums font-semibold text-[#1F1A1C] dark:text-[#F4EFEA]"
-              />
+            <div key={idx} className="px-3 py-2 space-y-1.5 text-xs">
+              {/* Stock-item assignment dropdown - fix parser mis-matches before saving */}
+              <div className="flex items-center justify-between gap-2">
+                <select
+                  value={li.stockItemId || ''}
+                  aria-label={`Stock item for ${li.name}`}
+                  onChange={(e) => {
+                    const chosen = stockItems.find(
+                      (s) => s.stockItemId === e.target.value
+                    );
+                    setLineItems((prev) =>
+                      prev.map((row, i) =>
+                        i === idx
+                          ? {
+                              ...row,
+                              stockItemId: chosen?.stockItemId ?? null,
+                              name: chosen?.name ?? row.name,
+                            }
+                          : row
+                      )
+                    );
+                  }}
+                  className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#1F1A1C] dark:text-[#F4EFEA] font-medium"
+                >
+                  <option value="">- Unassigned ({li.name}) -</option>
+                  {stockItems.map((s) => (
+                    <option key={s.stockItemId} value={s.stockItemId}>
+                      {s.name} (cost RM {s.estimatedCost.toFixed(2)})
+                    </option>
+                  ))}
+                </select>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isMutating || (li.quantity ?? 0) < 2}
+                    aria-label={`Split ${li.name} into two lines`}
+                    title="Split into two lines (half the quantity each)"
+                    onClick={() =>
+                      setLineItems((prev) => {
+                        const qty = li.quantity ?? 1;
+                        const half = Math.floor(qty / 2);
+                        if (half < 1) return prev;
+                        const rest = qty - half;
+                        const unit = qty > 0 ? li.amount / qty : li.amount;
+                        const first = { ...li, quantity: half, amount: Number((unit * half).toFixed(2)) };
+                        const second = { ...li, quantity: rest, amount: Number((unit * rest).toFixed(2)) };
+                        return [...prev.slice(0, idx), first, second, ...prev.slice(idx + 1)];
+                      })
+                    }
+                    className="min-h-[28px] px-2 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#6B5E62] dark:text-[#A89CA0] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] cursor-pointer disabled:opacity-40"
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    aria-label={`Remove ${li.name}`}
+                    onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
+                    className="min-h-[28px] px-2 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] cursor-pointer"
+                  >
+                    X
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {(li.quantity ?? 0) > 0 && (
+                    <span className="text-[#6B5E62] dark:text-[#A89CA0] tabular-nums">
+                      x{li.quantity}
+                    </span>
+                  )}
+                  {(li.unitPrice ?? 0) > 0 && (
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.50"
+                      value={li.unitPrice ?? 0}
+                      aria-label={`Unit price for ${li.name}`}
+                      onChange={(e) => {
+                        const next = Math.max(0, Number(e.target.value) || 0);
+                        setLineItems((prev) =>
+                          prev.map((row, i) => {
+                            if (i !== idx) return row;
+                            const qty = row.quantity ?? 1;
+                            return {
+                              ...row,
+                              unitPrice: next,
+                              amount: Number((qty * next).toFixed(2)),
+                            };
+                          })
+                        );
+                      }}
+                      className="w-16 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
+                    />
+                  )}
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.50"
+                  value={li.amount}
+                  aria-label={`Amount for ${li.name}`}
+                  onChange={(e) => {
+                    const next = Math.max(0, Number(e.target.value) || 0);
+                    setLineItems((prev) =>
+                      prev.map((row, i) =>
+                        i === idx ? { ...row, amount: next } : row
+                      )
+                    );
+                  }}
+                  className="w-20 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums font-semibold text-[#1F1A1C] dark:text-[#F4EFEA]"
+                />
+              </div>
             </div>
           ))}
           <div className="px-3 py-2.5 flex items-center justify-between bg-white dark:bg-[#1C191C] rounded-b-xl text-xs">

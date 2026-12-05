@@ -10,6 +10,7 @@ import {
   Loader2,
   Search,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useSuaraKira } from '../context/SuaraKiraContext';
@@ -41,9 +42,19 @@ function AuditRow({
   onToggle: () => void;
   onZoomImage: (url: string) => void;
 }) {
-  const { resolveReviewFlag, markOrderPaid, isMutating, t } = useSuaraKira();
+  const { resolveReviewFlag, markOrderPaid, removeTransaction, isMutating, t } = useSuaraKira();
   const [editTotal, setEditTotal] = useState(tx.totalAmount);
   const [editPaid, setEditPaid] = useState(tx.paidAmount);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const handleDelete = async () => {
+    if (!confirmingDelete) {
+      setConfirmingDelete(true); // first click: confirm — deletion is permanent
+      return;
+    }
+    await removeTransaction(tx.id);
+    setConfirmingDelete(false);
+  };
 
   const isSale = tx.type === 'sale';
   const unpaidDiff = Math.max(0, tx.totalAmount - tx.paidAmount);
@@ -313,6 +324,29 @@ function AuditRow({
               </button>
             </div>
           )}
+
+          {/* Delete record (two-click confirm — permanent, no undo) */}
+          <div className="flex items-center justify-between gap-2 pt-1 no-print">
+            <span className="text-xs text-[#6B5E62] dark:text-[#A89CA0]">
+              {confirmingDelete
+                ? 'Press again to permanently delete this record.'
+                : 'Wrong entry? You can remove it.'}
+            </span>
+            <button
+              type="button"
+              disabled={isMutating}
+              onClick={() => void handleDelete()}
+              onBlur={() => setConfirmingDelete(false)}
+              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60 border transition-colors ${
+                confirmingDelete
+                  ? 'bg-[#BE4756] hover:bg-[#9E2F42] border-[#BE4756] text-white'
+                  : 'bg-white dark:bg-[#121113] border-[#E7E2DD] dark:border-[#2E282C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20]'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{confirmingDelete ? 'Confirm Delete' : 'Delete'}</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

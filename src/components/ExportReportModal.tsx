@@ -81,19 +81,18 @@ export function ExportReportModal() {
     amount: t.totalAmount,
   }));
 
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = () => {
+    // Print the preview report itself — the downloaded PDF matches exactly
+    // what the seller sees in this modal (monthly layout, branding, pages).
     setIsExporting('pdf');
     try {
-      const { blob, filename } = await exportReport('pdf', {
-        period: 'weekly',
-      });
-      triggerBlobDownload(blob, filename);
-      showNotice('Downloaded backend PDF report successfully.');
+      window.print();
+      showNotice('Use "Save as PDF" in the print dialog to download the report.');
     } catch (err) {
       const msg =
         err instanceof Error && err.message
           ? err.message
-          : 'Failed to export PDF report';
+          : 'Failed to open print dialog';
       showNotice(msg, 'merlot');
     } finally {
       setIsExporting(null);
@@ -162,7 +161,7 @@ export function ExportReportModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4 overflow-y-auto print-only-container"
+      className="export-modal-open fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4 overflow-y-auto print-only-container"
       onClick={() => setExportModalOpen(false)}
     >
       <div
