@@ -42,7 +42,17 @@ export const TRANSLATIONS = {
       cashAfterExpenses: 'Cash After Expenses',
       cashAfterExpensesSub: 'Money Collected − Recorded Expenses',
       prepTitle: 'Prep & Restock List',
-      prepSubtitle: 'Auto-aggregated from active pickup orders & live stock',
+      prepSubtitle: 'Items to make for orders not yet completed (paid or unpaid)',
+      prepSection: 'Prep List',
+      prepSectionSub: 'Items to make for orders not yet completed (paid or unpaid)',
+      emptyPrepTitle: 'No pending orders',
+      emptyPrepBody:
+        'Record an order in Ask & Record — anything not yet completed appears here.',
+      restockSection: 'Restock List',
+      restockSectionSub: 'Stock at or below reorder level after completed orders',
+      emptyRestockTitle: 'All stock above reorder level',
+      emptyRestockBody:
+        'Every stock item is above its reorder point. Nothing to buy yet.',
       bakeQueue: 'Prep Queue by SKU & Size',
       ingredientsNeeded: 'Restock & Supply List',
       buyAlert: 'Inventory / Stock Alert',
@@ -52,9 +62,6 @@ export const TRANSLATIONS = {
       reorderAtLabel: 'Reorder ≤',
       restockPrefix: 'Restock +',
       okLabel: 'OK ✓',
-      emptyPrepTitle: 'No pending prep queue items',
-      emptyPrepBody:
-        'Record an order in Ask & Record or sync inventory stock to see preparation counts here.',
       emptyStockTitle: 'No stock items recorded yet',
       emptyStockBody:
         'Upload an Inventory Cost Receipt in Ask & Record to populate stock levels and alerts.',
@@ -108,6 +115,7 @@ export const TRANSLATIONS = {
       amountPaid: 'Amount Paid (RM)',
       balanceDue: 'Balance Due',
       saveRecord: 'Save to Cash Book',
+      alreadyFulfilled: 'Already fulfilled (walk-in)',
       saveBatch: 'Save All Orders',
       cancel: 'Cancel',
       savedBadge: 'Saved to Cash Book',
@@ -152,6 +160,9 @@ export const TRANSLATIONS = {
       statusPartial: 'Partial',
       statusUnpaid: 'Unpaid',
       statusReview: 'Needs Review',
+      fulfillmentPreparing: 'Preparing',
+      fulfillmentCompleted: 'Completed',
+      fulfillmentToggle: 'Mark order as completed'
     },
     whatsapp: {
       title: 'Polite WhatsApp Reminder',
@@ -205,7 +216,17 @@ export const TRANSLATIONS = {
       cashAfterExpenses: 'Baki Tunai Bersih',
       cashAfterExpensesSub: 'Wang Masuk − Jumlah Belanja',
       prepTitle: 'Senarai Sediaan & Restok',
-      prepSubtitle: 'Dikumpul automatik daripada tempahan aktif & stok semasa',
+      prepSubtitle: 'Item untuk tempahan belum selesai (dibayar atau belum)',
+      prepSection: 'Sediaan Pesanan',
+      prepSectionSub: 'Item untuk tempahan belum selesai (dibayar atau belum)',
+      emptyPrepTitle: 'Tiada tempahan tertunggak',
+      emptyPrepBody:
+        'Rekod tempahan di Tanya & Rekod — apa yang belum selesai akan muncul di sini.',
+      restockSection: 'Senarai Restok',
+      restockSectionSub: 'Stok pada atau bawah paras semula selepas tempahan selesai',
+      emptyRestockTitle: 'Semua stok melebihi paras semula',
+      emptyRestockBody:
+        'Semua item stok melebihi paras semula. Belum perlu beli apa-apa.',
       bakeQueue: 'Senarai Penyediaan Ikut SKU & Saiz',
       ingredientsNeeded: 'Senarai Stok & Bekalan',
       buyAlert: 'Amaran Stok / Inventori',
@@ -215,9 +236,6 @@ export const TRANSLATIONS = {
       reorderAtLabel: 'Paras Semula ≤',
       restockPrefix: 'Tambah +',
       okLabel: 'Cukup ✓',
-      emptyPrepTitle: 'Tiada item penyediaan tertunggak',
-      emptyPrepBody:
-        'Rekod tempahan di Tanya & Rekod untuk melihat senarai penyediaan di sini.',
       emptyStockTitle: 'Tiada rekod stok lagi',
       emptyStockBody:
         'Muat naik Resit Kos Inventori di Tanya & Rekod untuk mengemas kini baki stok.',
@@ -271,6 +289,7 @@ export const TRANSLATIONS = {
       amountPaid: 'Jumlah Dibayar (RM)',
       balanceDue: 'Baki Belum Bayar',
       saveRecord: 'Simpan ke Buku Tunai',
+      alreadyFulfilled: 'Sudah selesai (walk-in)',
       saveBatch: 'Simpan Semua Tempahan',
       cancel: 'Batal',
       savedBadge: 'Disimpan ke Buku Tunai',
@@ -315,6 +334,9 @@ export const TRANSLATIONS = {
       statusPartial: 'Separuh',
       statusUnpaid: 'Belum Bayar',
       statusReview: 'Perlu Semak',
+      fulfillmentPreparing: 'Sedang Disediakan',
+      fulfillmentCompleted: 'Selesai',
+      fulfillmentToggle: 'Tanda tempahan selesai'
     },
     whatsapp: {
       title: 'Peringatan WhatsApp Sopan',

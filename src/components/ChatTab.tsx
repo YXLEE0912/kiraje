@@ -48,6 +48,9 @@ function OrderConfirmationCard({
     draft.paymentStatus
   );
   const [paidAmount, setPaidAmount] = useState(draft.paidAmount);
+  const [alreadyFulfilled, setAlreadyFulfilled] = useState(
+    draft.fulfillmentStatus === 'completed'
+  );
 
   const computedTotal = Number(
     items
@@ -327,6 +330,17 @@ function OrderConfirmationCard({
           </div>
         )}
 
+        {/* Walk-in: already fulfilled at save time (stock deducted immediately) */}
+        <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#FAF8F6] dark:bg-[#121113] border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={alreadyFulfilled}
+            onChange={(e) => setAlreadyFulfilled(e.target.checked)}
+            className="w-4 h-4 accent-[#722F37] cursor-pointer"
+          />
+          <span>{t.chat.alreadyFulfilled}</span>
+        </label>
+
         {/* Save / Cancel */}
         <div className="flex items-center gap-2 pt-1">
           <button
@@ -344,6 +358,7 @@ function OrderConfirmationCard({
                 total: computedTotal,
                 paymentStatus,
                 paidAmount: effectivePaid,
+                fulfillmentStatus: alreadyFulfilled ? 'completed' : 'pending',
               })
             }
             className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"

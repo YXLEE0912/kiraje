@@ -42,7 +42,7 @@ function AuditRow({
   onToggle: () => void;
   onZoomImage: (url: string) => void;
 }) {
-  const { resolveReviewFlag, markOrderPaid, removeTransaction, editTransaction, skuMargins, isMutating, t } = useSuaraKira();
+  const { resolveReviewFlag, markOrderPaid, setOrderFulfillment, removeTransaction, editTransaction, skuMargins, isMutating, t } = useSuaraKira();
   const [editTotal, setEditTotal] = useState(tx.totalAmount);
   const [editPaid, setEditPaid] = useState(tx.paidAmount);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -145,6 +145,31 @@ function AuditRow({
               {tx.needsReview && <AlertTriangle className="w-3.5 h-3.5" />}
               <span>{statusText}</span>
             </span>
+            {isSale && tx.fulfillmentStatus && (
+              <>
+                <span aria-hidden="true" className="text-[#6B5E62]">
+                  ·
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                    tx.fulfillmentStatus === 'completed'
+                      ? 'text-[#722F37] dark:text-[#E2B485]'
+                      : 'text-[#6B5E62] dark:text-[#A89CA0]'
+                  }`}
+                >
+                  {tx.fulfillmentStatus === 'completed' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Loader2 className="w-3.5 h-3.5 animate-[spin_3s_linear_infinite]" />
+                  )}
+                  <span>
+                    {tx.fulfillmentStatus === 'completed'
+                      ? t.ledger.fulfillmentCompleted
+                      : t.ledger.fulfillmentPreparing}
+                  </span>
+                </span>
+              </>
+            )}
           </div>
 
           <p className="text-xs text-[#6B5E62] dark:text-[#A89CA0] line-clamp-1">
@@ -354,6 +379,46 @@ function AuditRow({
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{t.dashboard.markPaid}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Fulfillment toggle (sales only): Preparing ↔ Completed */}
+          {isSale && tx.fulfillmentStatus && (
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-xs text-[#6B5E62] dark:text-[#A89CA0]">
+                {tx.fulfillmentStatus === 'completed'
+                  ? t.ledger.fulfillmentCompleted
+                  : t.ledger.fulfillmentPreparing}
+                {tx.fulfillmentStatus === 'completed' && ' — '}
+                {tx.fulfillmentStatus === 'completed' && (
+                  <strong className="text-[#722F37] dark:text-[#E2B485]">
+                    {t.ledger.fulfillmentToggle}
+                  </strong>
+                )}
+              </span>
+              <button
+                type="button"
+                disabled={isMutating}
+                aria-label={t.ledger.fulfillmentToggle}
+                onClick={() =>
+                  void setOrderFulfillment(
+                    tx.id,
+                    tx.fulfillmentStatus === 'completed' ? 'pending' : 'completed'
+                  )
+                }
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl disabled:opacity-60 text-xs font-semibold cursor-pointer border transition-colors ${
+                  tx.fulfillmentStatus === 'completed'
+                    ? 'bg-white dark:bg-[#121113] border-[#E7E2DD] dark:border-[#2E282C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20]'
+                    : 'bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] border-transparent text-white'
+                }`}
+              >
+                {isMutating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>
+                  {tx.fulfillmentStatus === 'completed'
+                    ? t.ledger.fulfillmentPreparing
+                    : t.ledger.fulfillmentCompleted}
+                </span>
               </button>
             </div>
           )}

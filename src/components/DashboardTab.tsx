@@ -51,11 +51,8 @@ export function DashboardTab() {
     skuFilter === 'all' ? true : item.group === skuFilter
   );
 
-  const stockItems = inventoryData?.stockItems || [];
-  const lowStockCount =
-    stockItems.length > 0
-      ? (inventoryData?.lowStock || []).length
-      : prepData?.shoppingAlertsCount || 0;
+  const lowStock = inventoryData?.lowStock || [];
+  const lowStockCount = lowStock.length;
 
   return (
     <div className="space-y-6 pb-10">
@@ -208,9 +205,14 @@ export function DashboardTab() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
             {/* Prep Queue by SKU & Size */}
             <div className="space-y-3">
-              <p className="text-xs font-bold text-[#6B5E62] dark:text-[#A89CA0]">
-                {t.dashboard.bakeQueue}
-              </p>
+              <div className="space-y-0.5">
+                <p className="text-sm font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
+                  {t.dashboard.prepSection}
+                </p>
+                <p className="text-xs font-semibold text-[#6B5E62] dark:text-[#A89CA0]">
+                  {t.dashboard.prepSectionSub}
+                </p>
+              </div>
               {prepData.bakeQueue.length === 0 ? (
                 <div className="py-6 px-4 text-center rounded-xl bg-[#FAF8F6] dark:bg-[#121113] border border-[#E7E2DD] dark:border-[#2E282C]">
                   <p className="text-xs font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
@@ -261,86 +263,49 @@ export function DashboardTab() {
               )}
             </div>
 
-            {/* Calculated Required Stock & Inventory Alerts */}
+            {/* Restock List — stock at or below reorder level */}
             <div className="space-y-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#6B5E62] dark:text-[#A89CA0]">
-                <Package className="w-3.5 h-3.5" />
-                <span>{t.dashboard.ingredientsNeeded}</span>
-              </div>
-              {stockItems.length > 0 ? (
-                <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C] max-h-[290px] overflow-y-auto pr-1">
-                  {skuMargins.map((sku) => {
-                    const stock = stockItems.find(
-                      (s) => s.stockItemId === sku.stockItemId
-                    );
-                    const stockQty = stock?.stockQty ?? 0;
-                    const reorderAt = stock?.reorderAt ?? 0;
-                    const low = stock?.lowStock ?? false;
-                    return (
-                      <div
-                      key={sku.skuId}
-                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] truncate">
-                          {sku.name}
-                        </p>
-                        <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] font-mono tabular-nums">
-                          {t.dashboard.stockLabel} {stockQty} ·{' '}
-                          {t.dashboard.reorderAtLabel} {reorderAt}
-                        </p>
-                      </div>
-                      {low ? (
-                        <span className="font-mono tabular-nums font-bold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
-                          {t.dashboard.buyAlert}
-                        </span>
-                      ) : (
-                        <span className="font-semibold text-[#2D6A4F] dark:text-[#40916C] whitespace-nowrap shrink-0">
-                          {t.dashboard.okLabel}
-                        </span>
-                      )}
-                      </div>
-                    );
-                  })}
+              <div className="text-xs font-bold text-[#6B5E62] dark:text-[#A89CA0]">
+                <div className="flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5" />
+                  <span className="text-sm font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
+                    {t.dashboard.restockSection}
+                  </span>
                 </div>
-              ) : prepData.shoppingList.length > 0 ? (
+                <p className="font-semibold mt-0.5">
+                  {t.dashboard.restockSectionSub}
+                </p>
+              </div>
+              {lowStock.length > 0 ? (
                 <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C] max-h-[290px] overflow-y-auto pr-1">
-                  {prepData.shoppingList.map((ing) => (
+                  {lowStock.map((s) => (
                     <div
-                      key={ing.key}
+                      key={s.stockItemId}
                       className="py-2.5 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] truncate">
-                          {ing.label}
+                          {s.name}
                         </p>
                         <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] font-mono tabular-nums">
-                          {t.dashboard.needLabel} {ing.required}
-                          {ing.unit} · {t.dashboard.stockLabel} {ing.inPantry}
-                          {ing.unit}
+                          {t.dashboard.stockLabel} {s.stockQty} ·{' '}
+                          {t.dashboard.reorderAtLabel} {s.reorderAt}
                         </p>
                       </div>
-                      {ing.needsShopping ? (
-                        <span className="font-mono tabular-nums font-bold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
-                          {t.dashboard.restockPrefix}
-                          {ing.deficit}
-                          {ing.unit}
-                        </span>
-                      ) : (
-                        <span className="font-semibold text-[#2D6A4F] dark:text-[#40916C] whitespace-nowrap shrink-0">
-                          {t.dashboard.okLabel}
-                        </span>
-                      )}
+                      <span className="font-mono tabular-nums font-bold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
+                        {t.dashboard.restockPrefix}
+                        {Math.max(0, s.reorderAt - s.stockQty)}
+                      </span>
                     </div>
                   ))}
                 </div>
               ) : (
                 <div className="py-6 px-4 text-center rounded-xl bg-[#FAF8F6] dark:bg-[#121113] border border-[#E7E2DD] dark:border-[#2E282C]">
                   <p className="text-xs font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
-                    {t.dashboard.emptyStockTitle}
+                    {t.dashboard.emptyRestockTitle}
                   </p>
                   <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] mt-1">
-                    {t.dashboard.emptyStockBody}
+                    {t.dashboard.emptyRestockBody}
                   </p>
                 </div>
               )}

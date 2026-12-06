@@ -9,6 +9,12 @@ export const API_BASE_URL = (
 export const NON_ADVISORY_DISCLAIMER =
   'KiraJe organizes your business cash book and receipts; please consult a financial institution, LHDN, or a licensed tax agent for official assessments.';
 
+// Machine-readable backend detail codes -> readable text (en; context shows toasts in-language)
+const ERROR_DETAIL_MESSAGES = {
+  fulfillment_status_not_applicable_to_expenses:
+    'Fulfillment status only applies to sales orders, not expenses.',
+};
+
 async function extractErrorMessage(response) {
   let err = {};
   try {
@@ -19,7 +25,7 @@ async function extractErrorMessage(response) {
 
   let detail = '';
   if (err && typeof err.detail === 'string') {
-    detail = err.detail;
+    detail = ERROR_DETAIL_MESSAGES[err.detail] || err.detail;
   } else if (err && Array.isArray(err.detail)) {
     detail = err.detail
       .map((item) => item?.msg || JSON.stringify(item))
