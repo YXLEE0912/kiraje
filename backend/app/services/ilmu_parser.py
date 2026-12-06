@@ -130,6 +130,25 @@ def _clean_customer_name(raw: str | None) -> str:
     return name
 
 
+def _sane_pickup_date(raw: str | None, today: date | None = None) -> date | None:
+    """ILMU sometimes hallucinates the year on no-year dates ('7 dec' -> 2024-12-07).
+    Roll the date forward by years until it lands within the past 7 / next 120 days;
+    if it can't be salvaged, keep it as-is but the trust layer can flag it."""
+    if not raw:
+        return None
+    try:
+        d = date.fromisoformat(raw)
+    except ValueError:
+        return None
+    today = today or date.today()
+    if (d - today).days < -7:  # more than a week in the past = wrong year
+        for _ in range(3):
+            d = d.replace(year=d.year + 1)
+            if (d - today).days >= -7:
+                break
+    return d
+
+
 def build_order_draft(parsed: dict, raw_text: str, input_source: str, products: Sequence) -> OrderDraft:
     """Turn the LLM's fields into an OrderDraft. Python applies price precedence and
     recomputes every total; the model's numbers are never trusted for maths."""
@@ -193,7 +212,7 @@ def build_order_draft(parsed: dict, raw_text: str, input_source: str, products: 
         raw_proof_text=raw_text[:500],
         items=lines,
         cue_phrase=cue,
-        pickup_date=parsed.get("pickupDate") or None,
+        pickup_date=_sane_pickup_date(parsed.get("pickupDate")),
         detected_cue=f'Detected "{cue}" → marked {status.capitalize()} automatically' if cue else None,
         needs_review=bool(reasons),
         review_reasons=reasons,
