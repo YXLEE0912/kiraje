@@ -14,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 PaymentStatus = Literal["paid", "partial", "unpaid"]
+# v2.2: sales-only fulfilment lifecycle (Prep List / stock deduction timing).
+FulfillmentStatus = Literal["pending", "completed"]
 # v2: "Inventory" added (reseller buys finished cookies); default for supplier receipts.
 ExpenseCategory = Literal["Ingredients", "Packaging", "Utilities", "Inventory"]
 DraftStatus = Literal["pending", "saved", "cancelled"]
@@ -74,6 +76,9 @@ class OrderDraft(Camel):
     needs_review: bool = False
     review_reasons: list[str] = []
     math_verified: bool = False
+    # v2.2: default pending (order enters the Prep List); "completed" = walk-in
+    # already fulfilled — stock is deducted at save time.
+    fulfillment_status: FulfillmentStatus = "pending"
 
     @model_validator(mode="after")
     def _calc(self):
@@ -98,6 +103,7 @@ class CsvBatchOrderRow(Camel):
     total: float | None = None
     needs_review: bool = False
     review_reasons: list[str] = []
+    fulfillment_status: FulfillmentStatus = "pending"  # v2.2 (same meaning as OrderDraft's)
 
     @model_validator(mode="after")
     def _calc(self):
@@ -152,6 +158,9 @@ class Transaction(Camel):
     total_amount: float
     paid_amount: float
     payment_status: PaymentStatus
+    # v2.2: sales only — pending (in Prep List, stock not yet deducted) or
+    # completed (stock deducted). Always null for expenses.
+    fulfillment_status: FulfillmentStatus | None = None
     expense_category: ExpenseCategory | None = None
     pending_days: int | None = None
     needs_review: bool
@@ -226,6 +235,9 @@ class TransactionPatch(Camel):
     total_amount: float | None = Field(default=None, ge=0)  # IGNORED when items/lines sent
     paid_amount: float | None = Field(default=None, ge=0)
     payment_status: PaymentStatus | None = None
+    # v2.2: sales only — pending -> completed deducts stock; completed -> pending
+    # restores it. 422 on expenses. No-op when unchanged (no double deduction).
+    fulfillment_status: FulfillmentStatus | None = None
     needs_review: bool | None = None
     review_reasons: list[str] | None = None
     # v2 seller edits (additive; type-checked per row type in the router)
@@ -341,20 +353,19 @@ class DashboardSummary(Camel):
 
 
 class PrepAndShoppingList(Camel):
-    """v1 shape, DEPRECATED in v2: the seller resells bought stock, nothing is baked.
-    Kept with empty contents for one version so the current frontend doesn't crash;
-    disappears in v3."""
+    """v2.2: UN-deprecated. Prep List = items summed across ALL sales orders with
+    fulfillmentStatus "pending" (paid or unpaid — payment is independent).
+    bakeQueue items: {skuId, name, quantity, slots[]} (v1 shape).
+    shoppingList / shoppingAlertsCount stay empty (restock lives in inventory.lowStock)."""
     active_orders_count: int = 0
-    bake_queue: list = []  # deprecated: always []
+    bake_queue: list = []
     shopping_list: list = []  # deprecated: always []
     shopping_alerts_count: int = 0
 
 
 class SummaryResponse(Camel):  # GET /api/summary
     dashboard: DashboardSummary
-    # v2: `prep` is DEPRECATED — returned with the v1 shape but empty lists
-    # (activeOrdersCount 0); the inventory block replaces it.
-    prep: PrepAndShoppingList = PrepAndShoppingList()
+    prep: PrepAndShoppingList = PrepAndShoppingList()  # v2.2: populated (was empty in v2/v2.1)
     inventory: InventorySummary
     margins: list[SkuMargin]
 

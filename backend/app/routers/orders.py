@@ -52,6 +52,7 @@ def to_transaction(row: TxRow) -> Transaction:
         total_amount=float(row.total_amount),
         paid_amount=float(row.paid_amount),
         payment_status=row.payment_status,
+        fulfillment_status=(row.fulfillment_status if row.type == "sale" else None),
         expense_category=row.expense_category,
         pending_days=pending_days,
         needs_review=row.needs_review,

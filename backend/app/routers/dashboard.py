@@ -149,12 +149,13 @@ def _is_unseeded(db: Session) -> bool:
 
 
 def _pack_queue(rows: list[TxRow]) -> tuple[list[dict], int]:
-    """Reseller 'prep' = what to pack for upcoming-pickup orders: aggregate each
-    order's items per SKU+name, with pickup slots. (Name kept from v1 shape.)"""
+    """v2.2 Prep List = items summed across ALL sales orders with fulfillmentStatus
+    'pending', regardless of payment status (paid or unpaid) or pickup date.
+    Item shape: {skuId, name, quantity, slots[]} (v1 bakeQueue shape)."""
     totals: dict[tuple[str, str], dict] = {}
     active = 0
     for t in rows:
-        if t.type != "sale" or not t.is_upcoming_pickup:
+        if t.type != "sale" or t.fulfillment_status != "pending":
             continue
         active += 1
         for item in t.items:

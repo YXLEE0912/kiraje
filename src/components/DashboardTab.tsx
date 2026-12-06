@@ -176,9 +176,9 @@ export function DashboardTab() {
         </div>
       </section>
 
-      {/* Primary Operational Row: Tomorrow's Prep & Restock List + Needs Attention */}
+      {/* Primary Operational Row: Prep & Restock List + Needs Attention */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Tomorrow's Prep & Restock List Card (Core Daily Value) */}
+        {/* Prep & Restock List Card (Core Daily Value) */}
         <section className="xl:col-span-7 bg-white dark:bg-[#1C191C] rounded-2xl border border-[#E7E2DD] dark:border-[#2E282C] p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
             <div className="flex items-start gap-3">

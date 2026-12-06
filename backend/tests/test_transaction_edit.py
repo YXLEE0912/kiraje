@@ -54,9 +54,9 @@ def _save(client, kind="order", body=None):
 def test_order_quantity_edit_adjusts_total_and_stock():
     _seed()  # jar-medium: opening 2 (demo receipt stripped), no other history
     c = make_client()
-    tx = _save(c)  # choc-chip-med ×2 -> jar-medium 2 - 2 = 0
+    tx = _save(c)  # v2.2: PENDING save — no stock deducted yet (2 stays 2)
     with SessionLocal() as db:
-        assert float(db.get(StockItem, "jar-medium").stock_qty) == 0.0
+        assert float(db.get(StockItem, "jar-medium").stock_qty) == 2.0
 
     r = c.patch(f"/api/transactions/{tx['id']}", json={
         "items": [{"skuId": "choc-chip-med", "quantity": 3, "unitPrice": 23.0}],
@@ -66,12 +66,19 @@ def test_order_quantity_edit_adjusts_total_and_stock():
     assert body["totalAmount"] == 69.0            # 3 × 23, Python-recomputed
     assert body["items"][0]["lineTotal"] == 69.0
     with SessionLocal() as db:
-        # 2 - 3 = -1: below zero is allowed (contract: flagged, not clamped)
-        assert float(db.get(StockItem, "jar-medium").stock_qty) == -1.0
+        # still pending: no deduction even after an items edit
+        assert float(db.get(StockItem, "jar-medium").stock_qty) == 2.0
     # audit recorded
     assert body["audit"] and "3" in body["audit"][0]["summary"]
     with SessionLocal() as db:
         assert db.query(TransactionAudit).filter_by(transaction_id=tx["id"]).count() >= 1
+
+    # completing the edited order deducts the EDITED quantity: 2 - 3 = -1
+    # (below zero allowed — contract: flagged, not clamped)
+    r = c.patch(f"/api/transactions/{tx['id']}", json={"fulfillmentStatus": "completed"})
+    assert r.status_code == 200 and r.json()["fulfillmentStatus"] == "completed"
+    with SessionLocal() as db:
+        assert float(db.get(StockItem, "jar-medium").stock_qty) == -1.0
 
 
 def test_order_price_edit_and_wrong_client_total_ignored():
