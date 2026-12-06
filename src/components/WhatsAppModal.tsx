@@ -10,10 +10,12 @@ interface WhatsAppModalProps {
 
 export function WhatsAppModal({ order, onClose }: WhatsAppModalProps) {
   const { sellerProfile, t } = useSuaraKira();
-  const balance = order ? Math.max(0, order.totalAmount - order.paidAmount) : 0;
+  const balance = order
+    ? Math.max(0, Number(order.totalAmount || 0) - Number(order.paidAmount || 0))
+    : 0;
 
   const defaultMsg = order
-    ? `Hi ${order.counterparty} 😊 Gentle reminder for your cookie order (${order.itemSummary}) — balance RM${balance.toFixed(
+    ? `Hi ${order.counterparty} 😊 Gentle reminder for your order (${order.itemSummary}) — balance RM${balance.toFixed(
         2
       )}.\n\nBoleh transfer bila senang ke:\n${sellerProfile.duitNowId}\n(${sellerProfile.bankName})\n\nThank you so much!`
     : '';
@@ -23,8 +25,10 @@ export function WhatsAppModal({ order, onClose }: WhatsAppModalProps) {
 
   if (!order) return null;
 
-  const phone = (order.phone || '60123456789').replace(/\D/g, '');
-  const waHref = `https://wa.me/${phone}?text=${encodeURIComponent(messageText)}`;
+  const phone = order.phone ? order.phone.replace(/\D/g, '') : '';
+  const waHref = phone
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(messageText)}`
+    : `https://wa.me/?text=${encodeURIComponent(messageText)}`;
 
   const handleCopy = async () => {
     try {

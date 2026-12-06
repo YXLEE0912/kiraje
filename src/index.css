@@ -70,6 +70,19 @@
     display: none !important;
   }
 
+  /* Only the export modal's report content prints; the app shell around it is hidden */
+  body:has(.export-modal-open) > #root > *:not(.export-modal-open) {
+    display: none !important;
+  }
+  .export-modal-open {
+    position: static !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
   .print-only-container {
     position: static !important;
     inset: auto !important;

@@ -5,6 +5,8 @@ import {
   ExternalLink,
   FileSpreadsheet,
   ImagePlus,
+  Loader2,
+  MessageSquareText,
   Minus,
   Plus,
   Receipt,
@@ -34,11 +36,14 @@ function OrderConfirmationCard({
   messageId: string;
   draft: OrderDraft;
 }) {
-  const { saveOrderDraft, cancelChatDraft, setActiveTab, t } = useSuaraKira();
+  const { saveOrderDraft, cancelChatDraft, setActiveTab, isMutating, skuMargins, t } =
+    useSuaraKira();
 
-  const [customer, setCustomer] = useState(draft.customer);
-  const [pickupSlot, setPickupSlot] = useState(draft.pickupSlot);
-  const [items, setItems] = useState<OrderLineItem[]>(draft.items);
+  const [customer, setCustomer] = useState(draft.customer ?? '');
+  const [pickupSlot, setPickupSlot] = useState(
+    draft.pickupSlot ?? 'Friday 12PM–3PM'
+  );
+  const [items, setItems] = useState<OrderLineItem[]>(draft.items || []);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>(
     draft.paymentStatus
   );
@@ -80,6 +85,18 @@ function OrderConfirmationCard({
     setItems((prev) =>
       prev.map((it, i) =>
         i === idx ? { ...it, unitPrice: Math.max(0, nextPrice) } : it
+      )
+    );
+  };
+
+  const updateItemSku = (idx: number, skuId: string) => {
+    const chosen = skuMargins.find((m) => m.skuId === skuId);
+    if (!chosen) return;
+    setItems((prev) =>
+      prev.map((it, i) =>
+        i === idx
+          ? { ...it, skuId: chosen.skuId, name: chosen.name, unitPrice: chosen.unitPrice }
+          : it
       )
     );
   };
@@ -171,9 +188,39 @@ function OrderConfirmationCard({
               key={`${item.skuId}-${idx}`}
               className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
             >
-              <span className="text-xs sm:text-sm font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] min-w-0 truncate">
-                {item.name}
-              </span>
+              <select
+                value={item.skuId || ''}
+                aria-label={`Product for ${item.name}`}
+                onChange={(e) => updateItemSku(idx, e.target.value)}
+                className="flex-1 min-h-[36px] px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-xs sm:text-sm font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] min-w-0"
+              >
+                <option value="">- Unassigned ({item.name}) -</option>
+                <optgroup label="Butter Biscoff">
+                  {skuMargins.filter((c) => c.baseName === 'Butter Biscoff').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Chocolate Chip">
+                  {skuMargins.filter((c) => c.baseName === 'Chocolate Chip').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="M&M Chocolate Chip">
+                  {skuMargins.filter((c) => c.baseName === 'M&M Chocolate Chip').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Vanilla Chip">
+                  {skuMargins.filter((c) => c.baseName === 'Vanilla Chip').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Soft Cookies">
+                  {skuMargins.filter((c) => c.group === 'soft').map((c) => (
+                    <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                  ))}
+                </optgroup>
+              </select>
 
               <div className="flex items-center gap-2 shrink-0">
                 {/* +/- Stepper */}
@@ -284,17 +331,22 @@ function OrderConfirmationCard({
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
+            disabled={isMutating}
             onClick={() =>
-              saveOrderDraft(messageId, {
+              void saveOrderDraft(messageId, {
                 ...draft,
                 customer,
                 pickupSlot,
-                items,
+                items: items.map((it) => ({
+                  ...it,
+                  lineTotal: Number((it.quantity * it.unitPrice).toFixed(2)),
+                })),
+                total: computedTotal,
                 paymentStatus,
                 paidAmount: effectivePaid,
               })
             }
-            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
           >
             {t.chat.saveRecord}
           </button>
@@ -319,8 +371,82 @@ function CsvBatchConfirmationCard({
   messageId: string;
   draft: CsvBatchDraft;
 }) {
-  const { saveCsvBatchDraft, cancelChatDraft, setActiveTab, t } = useSuaraKira();
+  const { saveCsvBatchDraft, cancelChatDraft, setActiveTab, isMutating, skuMargins, t } =
+    useSuaraKira();
   const [rows, setRows] = useState(draft.rows);
+
+  const updateRowSku = (rowIdx: number, itemIdx: number, skuId: string) => {
+    const chosen = skuMargins.find((m) => m.skuId === skuId);
+    if (!chosen) return;
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx
+          ? {
+              ...r,
+              items: r.items.map((it, j) =>
+                j === itemIdx
+                  ? { ...it, skuId: chosen.skuId, name: chosen.name, unitPrice: chosen.unitPrice }
+                  : it
+              ),
+            }
+          : r
+      )
+    );
+  };
+
+  const updateRowQty = (rowIdx: number, itemIdx: number, nextQty: number) => {
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx
+          ? {
+              ...r,
+              items: r.items.map((it, j) =>
+                j === itemIdx ? { ...it, quantity: Math.max(1, nextQty) } : it
+              ),
+            }
+          : r
+      )
+    );
+  };
+
+  const updateRowPrice = (rowIdx: number, itemIdx: number, nextPrice: number) => {
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx
+          ? {
+              ...r,
+              items: r.items.map((it, j) =>
+                j === itemIdx ? { ...it, unitPrice: Math.max(0, nextPrice) } : it
+              ),
+            }
+          : r
+      )
+    );
+  };
+
+  const removeRowItem = (rowIdx: number, itemIdx: number) => {
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx ? { ...r, items: r.items.filter((_, j) => j !== itemIdx) } : r
+      )
+    );
+  };
+
+  const addRowItem = (rowIdx: number) => {
+    setRows((prev) =>
+      prev.map((r, i) =>
+        i === rowIdx
+          ? {
+              ...r,
+              items: [
+                ...r.items,
+                { skuId: '', name: 'New item', quantity: 1, unitPrice: 0, lineTotal: 0 },
+              ],
+            }
+          : r
+      )
+    );
+  };
 
   if (draft.status === 'saved') {
     const count = draft.rows.filter((r) => r.included).length;
@@ -437,9 +563,88 @@ function CsvBatchConfirmationCard({
                   </select>
                 </div>
 
-                <p className="text-xs text-[#6B5E62] dark:text-[#A89CA0]">
-                  {row.items.map((it) => `${it.name} × ${it.quantity}`).join(', ')}
-                </p>
+                <div className="space-y-1.5">
+                  {row.items.map((it, itemIdx) => (
+                    <div key={itemIdx} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <select
+                          value={it.skuId || ''}
+                          aria-label={`Product for ${it.name} in row ${idx + 1}`}
+                          onChange={(e) => updateRowSku(idx, itemIdx, e.target.value)}
+                          className="flex-1 min-h-[30px] px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-xs font-medium text-[#1F1A1C] dark:text-[#F4EFEA] min-w-0"
+                        >
+                          <option value="">- Unassigned ({it.name}) -</option>
+                          <optgroup label="Butter Biscoff">
+                            {skuMargins.filter((c) => c.baseName === 'Butter Biscoff').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Chocolate Chip">
+                            {skuMargins.filter((c) => c.baseName === 'Chocolate Chip').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="M&M Chocolate Chip">
+                            {skuMargins.filter((c) => c.baseName === 'M&M Chocolate Chip').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Vanilla Chip">
+                            {skuMargins.filter((c) => c.baseName === 'Vanilla Chip').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Soft Cookies">
+                            {skuMargins.filter((c) => c.group === 'soft').map((c) => (
+                              <option key={c.skuId} value={c.skuId}>{c.name}</option>
+                            ))}
+                          </optgroup>
+                        </select>
+                        {row.items.length > 1 && (
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-label={`Remove ${it.name} from row ${idx + 1}`}
+                            onClick={() => removeRowItem(idx, itemIdx)}
+                            className="min-h-[28px] px-2 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] cursor-pointer"
+                          >
+                            X
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          step="1"
+                          value={it.quantity}
+                          aria-label={`Quantity for ${it.name}`}
+                          onChange={(e) => updateRowQty(idx, itemIdx, Math.floor(Number(e.target.value) || 1))}
+                          className="w-14 text-center px-1 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
+                        />
+                        <span className="text-[#6B5E62] dark:text-[#A89CA0]">x RM</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.50"
+                          value={it.unitPrice}
+                          aria-label={`Unit price for ${it.name}`}
+                          onChange={(e) => updateRowPrice(idx, itemIdx, Number(e.target.value) || 0)}
+                          className="w-16 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    aria-label={`Add item to row ${idx + 1}`}
+                    onClick={() => addRowItem(idx)}
+                    className="inline-flex items-center gap-1 min-h-[28px] px-2.5 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    + Add item
+                  </button>
+                </div>
                 <p className="text-[11px] font-mono tabular-nums text-[#2D6A4F] dark:text-[#40916C] font-semibold">
                   {formatMathFormula(row.items)}
                 </p>
@@ -451,8 +656,8 @@ function CsvBatchConfirmationCard({
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
-            disabled={selectedCount === 0}
-            onClick={() => saveCsvBatchDraft(messageId, rows)}
+            disabled={selectedCount === 0 || isMutating}
+            onClick={() => void saveCsvBatchDraft(messageId, rows)}
             className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
           >
             {t.chat.saveBatch} ({selectedCount})
@@ -478,11 +683,16 @@ function ReceiptConfirmationCard({
   messageId: string;
   draft: ReceiptDraft;
 }) {
-  const { saveReceiptDraft, cancelChatDraft, setActiveTab, t } = useSuaraKira();
+  const { saveReceiptDraft, cancelChatDraft, setActiveTab, isMutating, stockItems, skuMargins, t } =
+    useSuaraKira();
   const [storeName, setStoreName] = useState(draft.storeName);
   const [date, setDate] = useState(draft.date);
-  const [category, setCategory] = useState<ExpenseCategory>(draft.category);
-  const [lineItems, setLineItems] = useState(draft.lineItems);
+  const [category, setCategory] = useState<ExpenseCategory>(
+    draft.category === 'Ingredients' || draft.category === 'Inventory Cost'
+      ? 'Inventory'
+      : draft.category || 'Inventory'
+  );
+  const [lineItems, setLineItems] = useState(draft.lineItems || []);
 
   const computedTotal = Number(
     lineItems.reduce((s, li) => s + Number(li.amount || 0), 0).toFixed(2)
@@ -571,41 +781,181 @@ function ReceiptConfirmationCard({
               onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
               className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#121113] text-[#1F1A1C] dark:text-[#F4EFEA] text-xs sm:text-sm font-medium"
             >
-              <option value="Inventory Cost">{t.categories['Inventory Cost']}</option>
+              <option value="Inventory">{t.categories.Inventory}</option>
               <option value="Packaging">{t.categories.Packaging}</option>
               <option value="Utilities">{t.categories.Utilities}</option>
             </select>
           </label>
         </div>
 
-        <div className="rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] divide-y divide-[#E7E2DD] dark:divide-[#2E282C] bg-[#FAF8F6]/60 dark:bg-[#121113]/50">
+        <div className="rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] divide-y divide-[#E7E2DD] dark:border-[#2E282C] bg-[#FAF8F6]/60 dark:bg-[#121113]/50">
           {lineItems.map((li, idx) => (
-            <div
-              key={idx}
-              className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-            >
-              <span className="font-medium text-[#1F1A1C] dark:text-[#F4EFEA] truncate">
-                {li.name}
-              </span>
-              <input
-                type="number"
-                min={0}
-                step="0.50"
-                value={li.amount}
-                aria-label={`Price for ${li.name}`}
-                onChange={(e) => {
-                  const next = Math.max(0, Number(e.target.value) || 0);
-                  setLineItems((prev) =>
-                    prev.map((row, i) =>
-                      i === idx ? { ...row, amount: next } : row
-                    )
-                  );
-                }}
-                className="w-20 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums font-semibold text-[#1F1A1C] dark:text-[#F4EFEA]"
-              />
+            <div key={idx} className="px-3 py-2 space-y-1.5 text-xs">
+              {/* Stock-item assignment dropdown - fix parser mis-matches before saving */}
+              <div className="flex items-center justify-between gap-2">
+                <select
+                  value={li.stockItemId || ''}
+                  aria-label={`Stock item for ${li.name}`}
+                  onChange={(e) => {
+                    const chosen = skuMargins.find(
+                      (c) => c.skuId === e.target.value
+                    );
+                    setLineItems((prev) =>
+                      prev.map((row, i) =>
+                        i === idx
+                          ? {
+                              ...row,
+                              stockItemId: chosen?.skuId ?? null,
+                              name: chosen?.name ?? row.name,
+                            }
+                          : row
+                      )
+                    );
+                  }}
+                  className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#1F1A1C] dark:text-[#F4EFEA] font-medium"
+                >
+                  <option value="">- Unassigned ({li.name}) -</option>
+                  <optgroup label="Butter Biscoff">
+                    {skuMargins.filter((c) => c.baseName === 'Butter Biscoff').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Chocolate Chip">
+                    {skuMargins.filter((c) => c.baseName === 'Chocolate Chip').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="M&M Chocolate Chip">
+                    {skuMargins.filter((c) => c.baseName === 'M&M Chocolate Chip').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Vanilla Chip">
+                    {skuMargins.filter((c) => c.baseName === 'Vanilla Chip').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Soft Cookies">
+                    {skuMargins.filter((c) => c.group === 'soft').map((c) => (
+                      <option key={c.skuId} value={c.skuId}>
+                        {c.name} (cost RM {c.estimatedCost.toFixed(2)})
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    aria-label={`Remove ${li.name}`}
+                    onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
+                    className="min-h-[28px] px-2 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] cursor-pointer"
+                  >
+                    X
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-end justify-between gap-2 text-[10px] font-semibold text-[#6B5E62] dark:text-[#A89CA0] uppercase tracking-wide">
+                <div className="flex flex-col">
+                  <span>Qty</span>
+                </div>
+                <div className="flex flex-col">
+                  <span>Unit Cost (RM)</span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="w-20 text-right">Total (RM)</span>
+                </div>
+              </div>
+              <div className="flex items-end justify-between gap-2">
+                <div className="flex items-end gap-1.5 min-w-0">
+                  {(li.quantity ?? 0) > 0 && (
+                    <input
+                      type="number"
+                      min={1}
+                      step="1"
+                      value={li.quantity ?? 1}
+                      aria-label={`Quantity for ${li.name}`}
+                      onChange={(e) => {
+                        const nextQty = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                        setLineItems((prev) =>
+                          prev.map((row, i) => {
+                            if (i !== idx) return row;
+                            return {
+                              ...row,
+                              quantity: nextQty,
+                              amount: Number(((row.unitPrice ?? 0) * nextQty).toFixed(2)) || row.amount,
+                            };
+                          })
+                        );
+                      }}
+                      className="w-14 text-center px-1 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
+                    />
+                  )}
+                  <input
+                      type="number"
+                      min={0}
+                      step="0.50"
+                      value={li.unitPrice ?? 0}
+                      aria-label={`Unit price for ${li.name}`}
+                      onChange={(e) => {
+                        const next = Math.max(0, Number(e.target.value) || 0);
+                        setLineItems((prev) =>
+                          prev.map((row, i) => {
+                            if (i !== idx) return row;
+                            const qty = row.quantity ?? 1;
+                            return {
+                              ...row,
+                              unitPrice: next,
+                              amount: Number((qty * next).toFixed(2)),
+                            };
+                          })
+                        );
+                      }}
+                      className="w-16 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-[#1F1A1C] dark:text-[#F4EFEA]"
+                    />
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.50"
+                  value={li.amount}
+                  aria-label={`Amount for ${li.name}`}
+                  onChange={(e) => {
+                    const next = Math.max(0, Number(e.target.value) || 0);
+                    setLineItems((prev) =>
+                      prev.map((row, i) =>
+                        i === idx ? { ...row, amount: next } : row
+                      )
+                    );
+                  }}
+                  className="w-20 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums font-semibold text-[#1F1A1C] dark:text-[#F4EFEA]"
+                />
+              </div>
             </div>
           ))}
           <div className="px-3 py-2.5 flex items-center justify-between bg-white dark:bg-[#1C191C] rounded-b-xl text-xs">
+            <button
+              type="button"
+              disabled={isMutating}
+              aria-label="Add a new line"
+              onClick={() =>
+                setLineItems((prev) => [
+                  ...prev,
+                  { name: '', amount: 0, stockItemId: null, quantity: 1, unitPrice: 0 },
+                ])
+              }
+              className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1.5 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20] text-xs font-semibold cursor-pointer disabled:opacity-60"
+            >
+              + Add line
+            </button>
             <span className="font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
               {t.chat.receiptTotal}
             </span>
@@ -618,16 +968,18 @@ function ReceiptConfirmationCard({
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
+            disabled={isMutating}
             onClick={() =>
-              saveReceiptDraft(messageId, {
+              void saveReceiptDraft(messageId, {
                 ...draft,
                 storeName,
                 date,
                 category,
                 lineItems,
+                total: computedTotal,
               })
             }
-            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
           >
             {t.chat.saveExpense}
           </button>
@@ -655,9 +1007,10 @@ export function ChatTab() {
   const {
     t,
     chatMessages,
+    isChatBusy,
     sendChatTextOrOrder,
     uploadWhatsAppScreenshot,
-    importCsvText,
+    importCsvFile,
     uploadReceiptPhoto,
   } = useSuaraKira();
 
@@ -674,49 +1027,36 @@ export function ChatTab() {
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages.length]);
+  }, [chatMessages.length, isChatBusy]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!textValue.trim()) return;
-    sendChatTextOrOrder(textValue);
+    if (!textValue.trim() || isChatBusy) return;
+    const msg = textValue;
     setTextValue('');
+    void sendChatTextOrOrder(msg);
   };
 
   const handleScreenshotFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === 'string' ? reader.result : undefined;
-      uploadWhatsAppScreenshot(url, textValue.trim() || undefined);
-      setTextValue('');
-    };
-    reader.readAsDataURL(file);
+    const caption = textValue.trim() || undefined;
+    setTextValue('');
+    void uploadWhatsAppScreenshot(file, caption);
     e.target.value = '';
   };
 
   const handleCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = typeof reader.result === 'string' ? reader.result : '';
-      importCsvText(content, file.name);
-    };
-    reader.readAsText(file);
+    void importCsvFile(file);
     e.target.value = '';
   };
 
   const handleReceiptFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === 'string' ? reader.result : undefined;
-      uploadReceiptPhoto(url, file.name);
-    };
-    reader.readAsDataURL(file);
+    void uploadReceiptPhoto(file, file.name);
     e.target.value = '';
   };
 
@@ -734,6 +1074,20 @@ export function ChatTab() {
 
       {/* Scrollable Conversation Stream */}
       <div className="flex-1 overflow-y-auto py-5 space-y-5 pr-1">
+        {chatMessages.length === 0 && !isChatBusy && (
+          <div className="my-8 mx-auto max-w-md text-center rounded-2xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] p-6 space-y-2">
+            <div className="w-10 h-10 rounded-xl bg-[#F3E8EA] dark:bg-[#2D1B20] text-[#722F37] dark:text-[#E2B485] flex items-center justify-center mx-auto">
+              <MessageSquareText className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
+              {t.chat.emptyTitle}
+            </p>
+            <p className="text-xs text-[#6B5E62] dark:text-[#A89CA0] leading-relaxed">
+              {t.chat.emptyBody}
+            </p>
+          </div>
+        )}
+
         {chatMessages.map((msg) => {
           const isUser = msg.sender === 'user';
           return (
@@ -867,6 +1221,15 @@ export function ChatTab() {
             </div>
           );
         })}
+        {isChatBusy && (
+          <div className="flex items-start">
+            <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-xs px-4 py-3 bg-white dark:bg-[#1C191C] border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#6B5E62] dark:text-[#A89CA0]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#722F37] dark:text-[#E2B485]" />
+              <span>{t.common.processing}</span>
+            </div>
+          </div>
+        )}
+
         <div ref={feedEndRef} />
       </div>
 
@@ -878,8 +1241,9 @@ export function ChatTab() {
             <button
               key={prompt}
               type="button"
-              onClick={() => sendChatTextOrOrder(prompt)}
-              className="px-3 py-1.5 min-h-[36px] rounded-xl bg-white dark:bg-[#1C191C] border border-[#E7E2DD] dark:border-[#2E282C] hover:border-[#722F37]/50 dark:hover:border-[#A63A48] text-xs font-medium text-[#1F1A1C] dark:text-[#F4EFEA] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              disabled={isChatBusy}
+              onClick={() => void sendChatTextOrOrder(prompt)}
+              className="px-3 py-1.5 min-h-[36px] rounded-xl bg-white dark:bg-[#1C191C] border border-[#E7E2DD] dark:border-[#2E282C] hover:border-[#722F37]/50 dark:hover:border-[#A63A48] disabled:opacity-50 text-xs font-medium text-[#1F1A1C] dark:text-[#F4EFEA] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {prompt}
             </button>
@@ -933,60 +1297,36 @@ export function ChatTab() {
             {/* Contextual Quick Actions for Active Mode */}
             <div className="flex items-center gap-1.5">
               {inputMode === 'whatsapp' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => screenshotInputRef.current?.click()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] hover:bg-[#FAF8F6] dark:hover:bg-[#121113] cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.uploadScreenshot}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => uploadWhatsAppScreenshot()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#F3E8EA] dark:bg-[#2D1B20] text-xs font-semibold text-[#722F37] dark:text-[#E2B485] hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.demoScreenshot}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={isChatBusy}
+                  onClick={() => screenshotInputRef.current?.click()}
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#F3E8EA] dark:bg-[#2D1B20] text-xs font-semibold text-[#722F37] dark:text-[#E2B485] hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {t.chat.uploadScreenshot}
+                </button>
               )}
 
               {inputMode === 'csv' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => csvInputRef.current?.click()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] hover:bg-[#FAF8F6] dark:hover:bg-[#121113] cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.uploadCsv}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => importCsvText()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#722F37] dark:bg-[#A63A48] text-xs font-semibold text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.loadSampleCsv}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={isChatBusy}
+                  onClick={() => csvInputRef.current?.click()}
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#722F37] dark:bg-[#A63A48] text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {t.chat.uploadCsv}
+                </button>
               )}
 
               {inputMode === 'receipt' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => receiptInputRef.current?.click()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] text-xs font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] hover:bg-[#FAF8F6] dark:hover:bg-[#121113] cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.uploadReceipt}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => uploadReceiptPhoto()}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#722F37] dark:bg-[#A63A48] text-xs font-semibold text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  >
-                    {t.chat.demoReceipt}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={isChatBusy}
+                  onClick={() => receiptInputRef.current?.click()}
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#722F37] dark:bg-[#A63A48] text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {t.chat.uploadReceipt}
+                </button>
               )}
             </div>
           </div>
@@ -1009,7 +1349,7 @@ export function ChatTab() {
           <input
             ref={receiptInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf"
             onChange={handleReceiptFile}
             className="hidden"
           />
@@ -1019,15 +1359,21 @@ export function ChatTab() {
             <input
               type="text"
               value={textValue}
+              disabled={isChatBusy}
               onChange={(e) => setTextValue(e.target.value)}
               placeholder={t.chat.placeholder}
-              className="flex-1 min-w-0 min-h-[44px] px-3 text-sm text-[#1F1A1C] dark:text-[#F4EFEA] placeholder:text-[#6B5E62] dark:placeholder:text-[#A89CA0] bg-transparent focus:outline-none"
+              className="flex-1 min-w-0 min-h-[44px] px-3 text-sm text-[#1F1A1C] dark:text-[#F4EFEA] placeholder:text-[#6B5E62] dark:placeholder:text-[#A89CA0] bg-transparent focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] text-white text-xs sm:text-sm font-semibold transition-colors shrink-0 cursor-pointer"
+              disabled={isChatBusy || !textValue.trim()}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#722F37] hover:bg-[#5A232A] dark:bg-[#A63A48] dark:hover:bg-[#BE4756] disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors shrink-0 cursor-pointer"
             >
-              <Send className="w-4 h-4" />
+              {isChatBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
               <span className="hidden sm:inline">{t.chat.send}</span>
             </button>
           </form>

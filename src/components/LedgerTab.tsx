@@ -7,8 +7,10 @@ import {
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
+  Loader2,
   Search,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useSuaraKira } from '../context/SuaraKiraContext';
@@ -40,9 +42,19 @@ function AuditRow({
   onToggle: () => void;
   onZoomImage: (url: string) => void;
 }) {
-  const { resolveReviewFlag, markOrderPaid, t } = useSuaraKira();
+  const { resolveReviewFlag, markOrderPaid, removeTransaction, isMutating, t } = useSuaraKira();
   const [editTotal, setEditTotal] = useState(tx.totalAmount);
   const [editPaid, setEditPaid] = useState(tx.paidAmount);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const handleDelete = async () => {
+    if (!confirmingDelete) {
+      setConfirmingDelete(true); // first click: confirm — deletion is permanent
+      return;
+    }
+    await removeTransaction(tx.id);
+    setConfirmingDelete(false);
+  };
 
   const isSale = tx.type === 'sale';
   const unpaidDiff = Math.max(0, tx.totalAmount - tx.paidAmount);
@@ -282,8 +294,9 @@ function AuditRow({
 
               <button
                 type="button"
-                onClick={() => resolveReviewFlag(tx.id, editTotal, editPaid)}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] dark:bg-[#40916C] text-white text-xs font-semibold cursor-pointer"
+                disabled={isMutating}
+                onClick={() => void resolveReviewFlag(tx.id, editTotal, editPaid)}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] dark:bg-[#40916C] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>{t.ledger.resolveBtn}</span>
@@ -302,31 +315,60 @@ function AuditRow({
               </span>
               <button
                 type="button"
-                onClick={() => markOrderPaid(tx.id)}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] dark:bg-[#40916C] text-white text-xs font-semibold cursor-pointer"
+                disabled={isMutating}
+                onClick={() => void markOrderPaid(tx.id)}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] dark:bg-[#40916C] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{t.dashboard.markPaid}</span>
               </button>
             </div>
           )}
+
+          {/* Delete record (two-click confirm — permanent, no undo) */}
+          <div className="flex items-center justify-between gap-2 pt-1 no-print">
+            <span className="text-xs text-[#6B5E62] dark:text-[#A89CA0]">
+              {confirmingDelete
+                ? 'Press again to permanently delete this record.'
+                : 'Wrong entry? You can remove it.'}
+            </span>
+            <button
+              type="button"
+              disabled={isMutating}
+              onClick={() => void handleDelete()}
+              onBlur={() => setConfirmingDelete(false)}
+              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60 border transition-colors ${
+                confirmingDelete
+                  ? 'bg-[#BE4756] hover:bg-[#9E2F42] border-[#BE4756] text-white'
+                  : 'bg-white dark:bg-[#121113] border-[#E7E2DD] dark:border-[#2E282C] text-[#722F37] dark:text-[#E2B485] hover:bg-[#F3E8EA] dark:hover:bg-[#2D1B20]'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{confirmingDelete ? 'Confirm Delete' : 'Delete'}</span>
+            </button>
+          </div>
         </div>
       )}
     </div>
   );
 }
 
+function isInventoryCostCategory(cat?: string | null): boolean {
+  return cat === 'Inventory' || cat === 'Inventory Cost' || cat === 'Ingredients';
+}
+
 export function LedgerTab() {
-  const { transactions, summary, setExportModalOpen, t } = useSuaraKira();
+  const { transactions, summary, setExportModalOpen, isLoadingData, t } =
+    useSuaraKira();
   const [filter, setFilter] = useState<LedgerFilter>('all');
   const [search, setSearch] = useState('');
-  const [expandedId, setExpandedId] = useState<string | null>('TX-2026-1102');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [zoomedImg, setZoomedImg] = useState<string | null>(null);
 
-  const filtered = transactions.filter((tx) => {
+  const filtered = (transactions || []).filter((tx) => {
     if (filter === 'sale' && tx.type !== 'sale') return false;
     if (filter === 'expense' && tx.type !== 'expense') return false;
-    if (filter === 'inventory' && tx.expenseCategory !== 'Inventory Cost')
+    if (filter === 'inventory' && !isInventoryCostCategory(tx.expenseCategory))
       return false;
     if (
       filter === 'unpaid' &&
@@ -339,12 +381,10 @@ export function LedgerTab() {
     if (search.trim()) {
       const q = search.toLowerCase();
       return (
-        tx.counterparty.toLowerCase().includes(q) ||
-        tx.itemSummary.toLowerCase().includes(q) ||
+        (tx.counterparty || '').toLowerCase().includes(q) ||
+        (tx.itemSummary || '').toLowerCase().includes(q) ||
         (tx.expenseCategory &&
-          (
-            t.categories[tx.expenseCategory] || tx.expenseCategory
-          )
+          (t.categories[tx.expenseCategory] || tx.expenseCategory)
             .toLowerCase()
             .includes(q)) ||
         (tx.receiptId && tx.receiptId.toLowerCase().includes(q))
@@ -353,8 +393,8 @@ export function LedgerTab() {
     return true;
   });
 
-  const inventoryCostCount = transactions.filter(
-    (tx) => tx.expenseCategory === 'Inventory Cost'
+  const inventoryCostCount = (transactions || []).filter((tx) =>
+    isInventoryCostCategory(tx.expenseCategory)
   ).length;
 
   const filters: { key: LedgerFilter; label: string; count: number }[] = [
@@ -451,7 +491,12 @@ export function LedgerTab() {
 
       {/* Ledger Rows */}
       <section className="space-y-3" aria-label="Cash Book Transactions">
-        {filtered.length === 0 ? (
+        {isLoadingData && transactions.length === 0 ? (
+          <div className="bg-white dark:bg-[#1C191C] rounded-2xl border border-[#E7E2DD] dark:border-[#2E282C] p-10 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#6B5E62] dark:text-[#A89CA0]">
+            <Loader2 className="w-4 h-4 animate-spin text-[#722F37] dark:text-[#E2B485]" />
+            <span>{t.common.loading}</span>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="bg-white dark:bg-[#1C191C] rounded-2xl border border-[#E7E2DD] dark:border-[#2E282C] p-10 text-center space-y-2">
             <p className="text-sm font-bold text-[#1F1A1C] dark:text-[#F4EFEA]">
               {t.ledger.emptyTitle}
