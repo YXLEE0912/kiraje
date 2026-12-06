@@ -7,6 +7,7 @@ Unset optional fields are returned explicitly as null (no response_model_exclude
 from __future__ import annotations
 
 from datetime import date, datetime
+import datetime as _dtm
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -170,6 +171,8 @@ class Transaction(Camel):
     math_verified: bool = False
     created_at: datetime | None = None
     paid_at: datetime | None = None
+    # v2 (additive): seller-edit audit trail, oldest first
+    audit: list[AuditEntry] = []
 
 
 # POST /api/transactions: save a confirmed draft. Server recomputes totals and paid amount.
@@ -195,17 +198,54 @@ class SaveTransactionsResponse(Camel):
     transactions: list[Transaction]
 
 
-# PATCH /api/transactions/{tx_id}: partial update. Covers mark paid, undo and resolve review.
+# PATCH /api/transactions/{tx_id}: partial update. Covers mark paid, undo, resolve review
+# AND seller edits (items / lines / header fields). Server recomputes every total.
 #   mark paid -> {"paymentStatus": "paid"}
 #   undo      -> previous values, e.g. {"paymentStatus": "unpaid", "paidAmount": 0,
 #                "needsReview": true, "reviewReasons": [...]}  (server clears paidAt when not fully paid)
 #   resolve   -> {"totalAmount": 82, "paidAmount": 40, "needsReview": false}
+#   edit order   -> {"items": [{"skuId": ..., "quantity": ..., "unitPrice": ...}], ...}
+#   edit receipt -> {"lines": [{"rawName": ..., "stockItemId": ..., "quantity": ..., "unitPrice": ...}], ...}
+class TransactionPatchItem(Camel):
+    """Order line edit. lineTotal is ignored — the server recomputes it."""
+    sku_id: str
+    quantity: int = Field(ge=1)
+    unit_price: float = Field(ge=0)
+
+
+class TransactionPatchLine(Camel):
+    """Receipt line edit. amount is ignored — the server recomputes qty × unitPrice."""
+    raw_name: str
+    stock_item_id: str | None = None
+    quantity: float | None = Field(default=None, gt=0)
+    unit_price: float | None = Field(default=None, ge=0)
+
+
 class TransactionPatch(Camel):
-    total_amount: float | None = Field(default=None, ge=0)
+    # resolve-review / simple amount fixes (existing behaviour, unchanged)
+    total_amount: float | None = Field(default=None, ge=0)  # IGNORED when items/lines sent
     paid_amount: float | None = Field(default=None, ge=0)
     payment_status: PaymentStatus | None = None
     needs_review: bool | None = None
     review_reasons: list[str] | None = None
+    # v2 seller edits (additive; type-checked per row type in the router)
+    customer: str | None = None                      # order: customer alias
+    pickup_date: _dtm.date | None = None             # order (module alias: `date` field below shadows the type)
+    items: list[TransactionPatchItem] | None = None  # order: full replacement list
+    supplier: str | None = None                      # receipt
+    receipt_no: str | None = None                    # receipt
+    date: str | None = None                          # receipt: display or ISO date
+    category: ExpenseCategory | None = None          # receipt
+    printed_total: float | None = Field(default=None, ge=0)  # receipt: for mismatch recheck
+    lines: list[TransactionPatchLine] | None = None  # receipt: full replacement list
+
+
+class AuditEntry(Camel):
+    changed_at: datetime
+    summary: str
+    field: str
+    old_value: str | None = None
+    new_value: str | None = None
 
 
 # ---------------------------------------------------------------- catalog / stock / summary
@@ -343,6 +383,9 @@ class AssistantAnswer(Camel):
     text: str
     citations: list[Citation] | None = None
     include_disclaimer: bool = False
+    # NEW (additive, assistant): set when ILMU was skipped/failed and the text is
+    # the Python template answer ("ilmu_unavailable"); null for a normal answer.
+    fallback_reason: str | None = None
 
 
 if __name__ == "__main__":  # python -m app.schemas : contract self-check

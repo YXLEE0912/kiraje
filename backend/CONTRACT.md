@@ -6,6 +6,16 @@ Unset optional fields are returned explicitly as `null` (routers do not use `res
 
 ## Changelog
 
+**v2.1 — seller edits (PATCH /api/transactions/{tx_id}).** Order items / receipt
+lines can be edited after saving. Python recomputes every `lineTotal` / `amount` /
+total (client totals ignored); payment status re-derived unless explicitly sent;
+stock resynced exactly from opening + receipt history − sold; trust checks re-run
+(fixed flags disappear); every edit appended to `transaction_audit` and surfaced
+as `Transaction.audit[]`. `stock_items` gains `opening_qty` / `opening_cost`
+(DB recreate needed). Order saves now also decrement stock (contract rule, was
+save-side missing). New PATCH fields: `items`, `customer`, `pickupDate` (orders),
+`supplier`, `receiptNo`, `date`, `category`, `printedTotal`, `lines` (receipts).
+
 **v2 — reseller model.** The seller buys FINISHED cookies from a supplier and resells
 them; no recipes, ingredients, pantry or bake queue. Two-level model: **StockItem**
 (what the seller buys — by SIZE, since the supplier invoice bills "Small RM8 /
@@ -258,8 +268,8 @@ Response `SaveTransactionsResponse` (`201`):
 ```
 
 ### PATCH /api/transactions/{tx_id}
-Request: `TransactionPatch`, every field optional: `totalAmount`, `paidAmount`, `paymentStatus`, `needsReview`, `reviewReasons`. Response: the updated `Transaction`. `404` if unknown id.
-Server rules: `paid` ⇒ `paidAmount = totalAmount`, set `paidAt` = now, clear `needsReview`; `unpaid` ⇒ `paidAmount = 0`, `paidAt = null`; if only amounts are sent, status is derived and `paidAt` is set only when fully paid.
+Request: `TransactionPatch`, every field optional: `totalAmount`, `paidAmount`, `paymentStatus`, `needsReview`, `reviewReasons`, plus v2 edit fields: `customer`, `pickupDate`, `items[{skuId, quantity, unitPrice}]` (orders) and `supplier`, `receiptNo`, `date`, `category`, `printedTotal`, `lines[{rawName, stockItemId, quantity, unitPrice}]` (receipts). Response: the updated `Transaction`. `404` if unknown id; `422` for unknown `skuId`/`stockItemId`, `quantity <= 0`, or an unparseable receipt `date`.
+Server rules: `paid` ⇒ `paidAmount = totalAmount`, set `paidAt` = now, clear `needsReview`; `unpaid` ⇒ `paidAmount = 0`, `paidAt = null`; if only amounts are sent, status is derived and `paidAt` is set only when fully paid. **When `items`/`lines` are sent, `totalAmount` is ignored** (Python recomputes), `paidAmount` is kept and clamped to `[0, total]`, and status is re-derived (`paidAmount >= total` → paid, `0 < paidAmount < total` → partial, else unpaid) unless `paymentStatus` is sent explicitly. Trust checks re-run after an edit — a fixed flag disappears; stock is resynced exactly (see below); every edit is appended to `audit[]` (legacy mark-paid/undo patches record no audit rows).
 ```json
 // mark paid
 {"paymentStatus": "paid"}
@@ -267,7 +277,22 @@ Server rules: `paid` ⇒ `paidAmount = totalAmount`, set `paidAt` = now, clear `
 {"paymentStatus": "unpaid", "paidAmount": 0, "needsReview": false, "reviewReasons": []}
 // resolve needs-review
 {"totalAmount": 58.0, "paidAmount": 20.0, "needsReview": false}
+// order edit: Matcha Soft Cookie 3 → 4 (server recomputes total; client totals ignored)
+{"items": [{"skuId": "soft-matcha", "quantity": 4, "unitPrice": 6.0}],
+ "customer": "Customer D", "pickupDate": "2026-12-10"}
+// receipt edit: fix a 2016 misread date AND a crossed-out line's numbers
+{"date": "2026-11-13",
+ "lines": [{"rawName": "Medium", "stockItemId": "jar-medium", "quantity": 4, "unitPrice": 18.0},
+           {"rawName": "Soft cookies", "stockItemId": "soft-cookie", "quantity": 6, "unitPrice": 4.0}]}
 ```
+**Stock/cost on edit:** stock is recomputed exactly per item as
+`opening_qty + Σ(all saved receipt lines' quantity) − Σ(all saved order lines' quantity)`,
+and `estimated_cost` = weighted average over `opening_qty @ opening_cost` + all
+receipt history. This makes a receipt edit exact even after later receipts/orders
+landed. `stock_items` gains `opening_qty` / `opening_cost` (set by seed; the live
+DB needs a one-time recreate). Order saves now decrement stock on the product's
+stock item (the v2 contract rule, previously save-side missing).
+**Audit:** `Transaction.audit[]` (additive) lists `{"changedAt", "summary", "field", "oldValue", "newValue"}` oldest-first, e.g. `"Seller updated order: Matcha Soft Cookie 3 → 4"` / `"Seller updated date: 15 Nov 2015 → 13 Nov 2026"`.
 Response example (after "mark paid"):
 ```json
 {"id": "TX-2026-1102", "totalAmount": 58.0, "paidAmount": 58.0, "paymentStatus": "paid", "pendingDays": 0,
@@ -286,6 +311,7 @@ Response `AssistantAnswer`:
  "citations": null, "includeDisclaimer": false}
 ```
 Tax/loan questions return `includeDisclaimer: true` and `citations: [{"label": "TEKUN Nasional", "url": "https://www.tekun.gov.my"}]`.
+Additive v2 field: `fallbackReason` (`"ilmu_unavailable"` or `null`) — set when ILMU is down/rejected by the number guard and the text is the Python template answer built from the facts. The endpoint never returns 5xx for ILMU trouble; quota/transport errors are logged (no content) like ingest. Every number in the answer is checked against the facts (number guard); a failing answer is discarded in favour of the template. Period detected from the question: today / this week (default, Mon–Sun) / this month.
 
 ### GET /api/export/csv
 Query: `weekStart` (ISO date, optional; default = current week). Response: `text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="kiraje-week-2026-11-23.csv"`. Same 12 columns as `generateCashBookCsv`, weekly rows only.
