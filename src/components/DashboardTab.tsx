@@ -269,21 +269,28 @@ export function DashboardTab() {
               </div>
               {stockItems.length > 0 ? (
                 <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C] max-h-[290px] overflow-y-auto pr-1">
-                  {stockItems.map((item) => (
-                    <div
-                      key={item.stockItemId}
+                  {skuMargins.map((sku) => {
+                    const stock = stockItems.find(
+                      (s) => s.stockItemId === sku.stockItemId
+                    );
+                    const stockQty = stock?.stockQty ?? 0;
+                    const reorderAt = stock?.reorderAt ?? 0;
+                    const low = stock?.lowStock ?? false;
+                    return (
+                      <div
+                      key={sku.skuId}
                       className="py-2.5 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-[#1F1A1C] dark:text-[#F4EFEA] truncate">
-                          {item.name}
+                          {sku.name}
                         </p>
                         <p className="text-[11px] text-[#6B5E62] dark:text-[#A89CA0] font-mono tabular-nums">
-                          {t.dashboard.stockLabel} {item.stockQty} ·{' '}
-                          {t.dashboard.reorderAtLabel} {item.reorderAt}
+                          {t.dashboard.stockLabel} {stockQty} ·{' '}
+                          {t.dashboard.reorderAtLabel} {reorderAt}
                         </p>
                       </div>
-                      {item.lowStock ? (
+                      {low ? (
                         <span className="font-mono tabular-nums font-bold text-[#B45309] dark:text-[#E08E45] whitespace-nowrap shrink-0">
                           {t.dashboard.buyAlert}
                         </span>
@@ -292,8 +299,9 @@ export function DashboardTab() {
                           {t.dashboard.okLabel}
                         </span>
                       )}
-                    </div>
-                  ))}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : prepData.shoppingList.length > 0 ? (
                 <div className="divide-y divide-[#E7E2DD] dark:divide-[#2E282C] border-t border-b border-[#E7E2DD] dark:border-[#2E282C] max-h-[290px] overflow-y-auto pr-1">
