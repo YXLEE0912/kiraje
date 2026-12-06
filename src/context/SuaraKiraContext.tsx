@@ -125,6 +125,10 @@ interface SuaraKiraContextValue {
     updatedPaid: number
   ) => Promise<void>;
   removeTransaction: (txId: string) => Promise<void>;
+  editTransaction: (
+    txId: string,
+    patch: { items?: { skuId: string; quantity: number; unitPrice: number }[]; paymentStatus?: string; totalAmount?: number }
+  ) => Promise<Transaction>;
   saveOrderDraft: (messageId: string, draft: OrderDraft) => Promise<void>;
   saveCsvBatchDraft: (
     messageId: string,
@@ -450,6 +454,31 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
       );
     } catch (err) {
       reportError(err);
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const editTransaction = async (
+    txId: string,
+    patch: { items?: { skuId: string; quantity: number; unitPrice: number }[]; paymentStatus?: string; totalAmount?: number }
+  ) => {
+    setIsMutating(true);
+    setApiError(null);
+    try {
+      const updated = await updateTransaction(txId, patch);
+      setTransactions((prev) =>
+        prev.map((tx) => (tx.id === txId ? updated : tx))
+      );
+      await refreshSummaryOnly();
+      showToast(
+        lang === 'bm' ? 'Rekod dikemaskini.' : 'Record updated.',
+        'sage'
+      );
+      return updated;
+    } catch (err) {
+      reportError(err);
+      throw err;
     } finally {
       setIsMutating(false);
     }
@@ -900,6 +929,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
         undoLastMarkPaid,
         resolveReviewFlag,
         removeTransaction,
+        editTransaction,
         saveOrderDraft,
         saveCsvBatchDraft,
         saveReceiptDraft,

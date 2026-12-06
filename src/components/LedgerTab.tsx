@@ -42,10 +42,14 @@ function AuditRow({
   onToggle: () => void;
   onZoomImage: (url: string) => void;
 }) {
-  const { resolveReviewFlag, markOrderPaid, removeTransaction, isMutating, t } = useSuaraKira();
+  const { resolveReviewFlag, markOrderPaid, removeTransaction, editTransaction, skuMargins, isMutating, t } = useSuaraKira();
   const [editTotal, setEditTotal] = useState(tx.totalAmount);
   const [editPaid, setEditPaid] = useState(tx.paidAmount);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editItems, setEditItems] = useState<
+    { skuId: string; name: string; quantity: number; unitPrice: number }[]
+  >([]);
 
   const handleDelete = async () => {
     if (!confirmingDelete) {
@@ -54,6 +58,35 @@ function AuditRow({
     }
     await removeTransaction(tx.id);
     setConfirmingDelete(false);
+  };
+
+  const startEdit = () => {
+    setEditItems(
+      (tx.items || []).map((it) => ({
+        skuId: it.skuId,
+        name: it.name,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+      }))
+    );
+    setEditing(true);
+  };
+
+  const saveEdit = async () => {
+    const total = Number(
+      editItems
+        .reduce((s, it) => s + it.quantity * it.unitPrice, 0)
+        .toFixed(2)
+    );
+    await editTransaction(tx.id, {
+      items: editItems.map((it) => ({
+        skuId: it.skuId,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+      })),
+      totalAmount: total,
+    });
+    setEditing(false);
   };
 
   const isSale = tx.type === 'sale';
@@ -324,6 +357,115 @@ function AuditRow({
               </button>
             </div>
           )}
+
+          {/* Inline edit for saved records (seller updates orders after the fact) */}
+          <div className="pt-1 no-print">
+            {!editing ? (
+              <button
+                type="button"
+                disabled={isMutating || !isSale || !(tx.items || []).length}
+                onClick={startEdit}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#121113] text-[#1F1A1C] dark:text-[#F4EFEA] text-xs font-semibold cursor-pointer hover:bg-[#FAF8F6] dark:hover:bg-[#2D1B20] disabled:opacity-50"
+              >
+                ✏️ Edit
+              </button>
+            ) : (
+              <div className="space-y-2">
+                {editItems.map((it, idx) => (
+                  <div key={idx} className="space-y-1 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] p-2">
+                    <select
+                      value={it.skuId || ''}
+                      aria-label={`Product for ${it.name}`}
+                      onChange={(e) => {
+                        const chosen = skuMargins.find((m) => m.skuId === e.target.value);
+                        if (!chosen) return;
+                        setEditItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx
+                              ? { ...row, skuId: chosen.skuId, name: chosen.name, unitPrice: chosen.unitPrice }
+                              : row
+                          )
+                        );
+                      }}
+                      className="w-full min-h-[32px] px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] text-xs font-medium text-[#1F1A1C] dark:text-[#F4EFEA]"
+                    >
+                      {(skuMargins.some((m) => m.skuId === it.skuId) ? [] : [{ skuId: it.skuId, name: it.name }]).concat(
+                        skuMargins
+                      ).map((m) => (
+                        <option key={m.skuId || idx} value={m.skuId}>{m.name}</option>
+                      ))}
+                    </select>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={1}
+                        step="1"
+                        value={it.quantity}
+                        aria-label={`Quantity for ${it.name}`}
+                        onChange={(e) =>
+                          setEditItems((prev) =>
+                            prev.map((row, i) =>
+                              i === idx
+                                ? { ...row, quantity: Math.max(1, Math.floor(Number(e.target.value) || 1)) }
+                                : row
+                            )
+                          )
+                        }
+                        className="w-16 text-center px-1 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-xs text-[#1F1A1C] dark:text-[#F4EFEA]"
+                      />
+                      <span className="text-xs text-[#6B5E62] dark:text-[#A89CA0]">× RM</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.50"
+                        value={it.unitPrice}
+                        aria-label={`Unit price for ${it.name}`}
+                        onChange={(e) =>
+                          setEditItems((prev) =>
+                            prev.map((row, i) =>
+                              i === idx
+                                ? { ...row, unitPrice: Math.max(0, Number(e.target.value) || 0) }
+                                : row
+                            )
+                          )
+                        }
+                        className="w-20 text-right px-2 py-1 rounded-lg border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#1C191C] font-mono tabular-nums text-xs text-[#1F1A1C] dark:text-[#F4EFEA]"
+                      />
+                    </div>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#1F1A1C] dark:text-[#F4EFEA]">
+                    New total:{' '}
+                    <strong className="font-mono tabular-nums">
+                      RM{' '}
+                      {editItems
+                        .reduce((s, it) => s + it.quantity * it.unitPrice, 0)
+                        .toFixed(2)}
+                    </strong>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(false)}
+                      className="min-h-[34px] px-3 py-1.5 rounded-xl border border-[#E7E2DD] dark:border-[#2E282C] bg-white dark:bg-[#121113] text-xs font-semibold text-[#6B5E62] dark:text-[#A89CA0] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isMutating}
+                      onClick={() => void saveEdit()}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3.5 py-1.5 rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] dark:bg-[#40916C] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {isMutating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                      <span>Save Changes</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Delete record (two-click confirm — permanent, no undo) */}
           <div className="flex items-center justify-between gap-2 pt-1 no-print">
