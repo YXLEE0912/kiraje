@@ -118,6 +118,10 @@ interface SuaraKiraContextValue {
   clearApiError: () => void;
   refreshWorkspace: () => Promise<void>;
   markOrderPaid: (txId: string) => Promise<void>;
+  setOrderFulfillment: (
+    txId: string,
+    status: 'pending' | 'completed'
+  ) => Promise<void>;
   undoLastMarkPaid: () => Promise<void>;
   resolveReviewFlag: (
     txId: string,
@@ -382,6 +386,36 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
           : `Marked ${target.counterparty} paid (+RM ${settledDiff.toFixed(2)} moved to Money Collected).`;
 
       showToast(msg, 'sage', { txId, previousTx: previousSnapshot }, 5000);
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const setOrderFulfillment = async (
+    txId: string,
+    status: 'pending' | 'completed'
+  ) => {
+    setIsMutating(true);
+    setApiError(null);
+    try {
+      const updated = await updateTransaction(txId, {
+        fulfillmentStatus: status,
+      });
+      setTransactions((prev) =>
+        prev.map((tx) => (tx.id === txId ? updated : tx))
+      );
+      await refreshSummaryOnly();
+      const msg =
+        status === 'completed'
+          ? lang === 'bm'
+            ? 'Tempahan selesai — stok dikemas kini.'
+            : 'Order completed — stock updated.'
+          : lang === 'bm'
+            ? 'Tempahan dikembalikan ke Sediaan — stok dipulihkan.'
+            : 'Order reverted to Preparing — stock restored.';
+      showToast(msg, 'sage');
     } catch (err) {
       reportError(err);
     } finally {
@@ -926,6 +960,7 @@ export function SuaraKiraProvider({ children }: { children: React.ReactNode }) {
         clearApiError,
         refreshWorkspace,
         markOrderPaid,
+        setOrderFulfillment,
         undoLastMarkPaid,
         resolveReviewFlag,
         removeTransaction,

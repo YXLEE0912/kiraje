@@ -89,6 +89,9 @@ class Transaction(Base):
     total_amount: Mapped[float] = mapped_column(Numeric(10, 2))
     paid_amount: Mapped[float] = mapped_column(Numeric(10, 2), default=0)
     payment_status: Mapped[str] = mapped_column(String)  # paid | partial | unpaid
+    # v2.2: sales-only fulfilment lifecycle (Prep List). pending = not yet made/packed,
+    # still in the prep list; completed = stock deducted. NULL for expenses.
+    fulfillment_status: Mapped[str | None] = mapped_column(String)  # pending | completed
     expense_category: Mapped[str | None] = mapped_column(String)
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
     review_reasons: Mapped[list[str]] = mapped_column(JSON, default=list)

@@ -46,3 +46,20 @@ def init_db() -> None:
     from app import models  # noqa: F401  (registers tables)
 
     models.Base.metadata.create_all(engine)
+    _migrate(models)
+
+
+def _migrate(models) -> None:
+    """create_all never ALTERs existing tables. v2.2: add transactions.
+    fulfillment_status; backfill existing SALES to 'completed' (their stock was
+    already deducted at save time under v2.1 — do NOT deduct again). Expenses
+    stay NULL. Idempotent.
+    # ponytail: hand-rolled column check; real migrations when a 2nd column change lands.
+    """
+    with engine.begin() as conn:
+        cols = [r[1] for r in conn.exec_driver_sql("PRAGMA table_info(transactions)")]
+        if cols and "fulfillment_status" not in cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE transactions ADD COLUMN fulfillment_status VARCHAR")
+            conn.exec_driver_sql(
+                "UPDATE transactions SET fulfillment_status = 'completed' WHERE type = 'sale'")

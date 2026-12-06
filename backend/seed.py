@@ -136,6 +136,11 @@ def seed(db, data_file: Path = DATA_FILE) -> dict[str, int]:
             total_amount=total,
             paid_amount=total if o.get("paid") else 0.0,
             payment_status="paid" if o.get("paid") else "unpaid",
+            # v2.2: seeded demo stock already excludes ALL demo orders' sales
+            # (seed stock_qty is the ground truth), so seeded orders are all
+            # 'completed' by default — pass "fulfillment": "pending" to put an
+            # order in the Prep List demo WITHOUT stock impact.
+            fulfillment_status=o.get("fulfillment", "completed"),
             needs_review=not math_ok, review_reasons=reasons,
             source_type=o.get("input_source", "whatsapp_text"),
             input_method_label=o.get("input_method_label", "WhatsApp Text Parse"),

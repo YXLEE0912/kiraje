@@ -1,6 +1,7 @@
 export type TabKey = 'dashboard' | 'chat' | 'ledger';
 export type ThemeMode = 'light' | 'dark';
 export type PaymentStatus = 'paid' | 'partial' | 'unpaid';
+export type FulfillmentStatus = 'pending' | 'completed';
 export type ExpenseCategory =
   | 'Inventory'
   | 'Inventory Cost'
@@ -40,6 +41,7 @@ export interface Transaction {
   totalAmount: number;
   paidAmount: number;
   paymentStatus: PaymentStatus;
+  fulfillmentStatus?: FulfillmentStatus | null; // sales only; null for expenses
   expenseCategory?: ExpenseCategory | null;
   pendingDays?: number | null;
   needsReview: boolean;
@@ -86,6 +88,7 @@ export interface OrderDraft {
   needsReview?: boolean;
   reviewReasons?: string[];
   mathVerified?: boolean;
+  fulfillmentStatus?: FulfillmentStatus; // "completed" = walk-in already fulfilled
   status: 'pending' | 'saved' | 'cancelled';
 }
 
@@ -104,6 +107,7 @@ export interface CsvBatchOrderRow {
   total?: number | null;
   needsReview?: boolean;
   reviewReasons?: string[];
+  fulfillmentStatus?: FulfillmentStatus;
 }
 
 export interface CsvBatchDraft {

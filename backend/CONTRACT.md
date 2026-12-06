@@ -1,4 +1,4 @@
-# KiraJe API Contract — v2 (reseller model)
+# KiraJe API Contract — v2.2 (fulfillment lifecycle)
 
 Owner: Person A. Source of truth for shapes: [`app/schemas.py`](app/schemas.py) (JSON is camelCase, matching `src/types/finance.ts`). DB: [`app/models.py`](app/models.py).
 Rules: additive only vs. the frontend types · all money maths in Python (`total = Σ quantity × unitPrice`) · customer alias only · uploads deleted after extraction.
@@ -6,14 +6,37 @@ Unset optional fields are returned explicitly as `null` (routers do not use `res
 
 ## Changelog
 
+**v2.2 — fulfilment lifecycle (Prep vs Restock).** Each sale has TWO independent
+statuses: `paymentStatus` (paid/partial/unpaid) and `fulfillmentStatus`
+(`"pending"` | `"completed"`). Expenses return `fulfillmentStatus: null`.
+
+- **Prep List (`summary.prep`, un-deprecated):** `bakeQueue` = items summed
+  across ALL sales with `fulfillmentStatus "pending"`, regardless of payment
+  status; `activeOrdersCount` = count of those orders. Item shape (v1):
+  `{skuId, name, quantity, slots[]}`. `shoppingList`/`shoppingAlertsCount` stay
+  empty (restock = `inventory.lowStock[]`, unchanged: `stockQty <= reorderAt`).
+- **Stock moves only on fulfilment, not save.** Order saves no longer decrement
+  stock (v2.1 rule removed). Stock is deducted when an order becomes
+  `completed` and restored on revert or delete of a completed order. All moves
+  are exact resyncs (`opening + receipts − completed sales`), so repeated
+  PATCHes / edits can never double-deduct. A create payload may send
+  `fulfillmentStatus: "completed"` (walk-in already fulfilled) — stock is
+  deducted at save.
+- **Migration (v2.1 DBs):** `init_db()` adds `transactions.fulfillment_status`
+  and backfills existing SALES to `"completed"` without touching stock numbers
+  (their stock was already deducted at save time). Expenses stay `null`.
+- **PATCH gains `fulfillmentStatus`** (sales only; `422` on expenses). No-op
+  (no audit row) when unchanged. **The frontend refetches `GET /api/summary`
+  after every PATCH/DELETE** — responses do not embed summary data.
+
 **v2.1 — seller edits (PATCH /api/transactions/{tx_id}).** Order items / receipt
 lines can be edited after saving. Python recomputes every `lineTotal` / `amount` /
 total (client totals ignored); payment status re-derived unless explicitly sent;
 stock resynced exactly from opening + receipt history − sold; trust checks re-run
 (fixed flags disappear); every edit appended to `transaction_audit` and surfaced
 as `Transaction.audit[]`. `stock_items` gains `opening_qty` / `opening_cost`
-(DB recreate needed). Order saves now also decrement stock (contract rule, was
-save-side missing). New PATCH fields: `items`, `customer`, `pickupDate` (orders),
+(DB recreate needed). Order saves also decremented stock at save time (superseded
+by v2.2: stock now moves on fulfilment). New PATCH fields: `items`, `customer`, `pickupDate` (orders),
 `supplier`, `receiptNo`, `date`, `category`, `printedTotal`, `lines` (receipts).
 
 **v2 — reseller model.** The seller buys FINISHED cookies from a supplier and resells
@@ -64,9 +87,12 @@ Differences from the current mocks. Everything not listed here is unchanged.
   (`(oldQty × oldCost + lineQty × lineUnitPrice) / (oldQty + lineQty)`).
   Lines **without** a `stockItemId` change no stock, and the receipt stays in
   `needsReview` with an "unknown stock item" reason.
-- **Order saved** → for every product line: the product's stock item gets
-  `stockQty -= quantity`.
-- **Undo / delete** restores the same amounts in the opposite direction.
+- **Order saved (pending)** → no stock change (v2.2). Saved **as `completed`**
+  → the product's stock item gets `stockQty -= quantity` at save.
+- **Fulfilment flip** (`PATCH fulfillmentStatus`): pending → completed deducts,
+  completed → pending restores; exact resync, idempotent (no move on a no-op).
+- **Delete** restores the amounts of a **completed** sale only (pending sales
+  never took stock).
 - **Stock below 0 is allowed** (not clamped) but adds a review reason on the affected
   transaction.
 - **Low stock** when `stockQty <= reorderAt` (summary `lowStock[]`).
@@ -96,7 +122,7 @@ Sale transactions, newest first. Query params (all optional): `month` (`YYYY-MM`
   "id": "TX-2026-1201", "month": "2026-12", "date": "1 Dec 2026", "type": "sale", "counterparty": "Customer B",
   "items": [{"skuId": "choc-chip-med", "name": "Chocolate Chip [Medium]", "quantity": 2, "unitPrice": 23.0, "lineTotal": 46.0}],
   "itemSummary": "Chocolate Chip [Medium] × 2", "totalAmount": 46.0, "paidAmount": 0.0, "paymentStatus": "unpaid",
-  "pendingDays": 1, "needsReview": false, "inputSource": "whatsapp_text", "inputMethodLabel": "WhatsApp Text Parse"
+  "fulfillmentStatus": "pending", "pendingDays": 1, "needsReview": false, "inputSource": "whatsapp_text", "inputMethodLabel": "WhatsApp Text Parse"
 }]
 ```
 Remaining fields as in `Transaction` (unset optionals are `null`). `pendingDays` is `null` for paid sales.
@@ -125,7 +151,7 @@ Request: none. Response `BootstrapResponse` (`summary` is the `/api/summary` bod
       {"skuId": "soft-double-choc", "name": "Double Chocolate Soft Cookie", "quantity": 2, "unitPrice": 6.0, "lineTotal": 12.0}
     ],
     "itemSummary": "Chocolate Chip [Medium] × 2, Double Chocolate Soft Cookie × 2",
-    "totalAmount": 58.0, "paidAmount": 0.0, "paymentStatus": "unpaid", "pendingDays": 2,
+    "totalAmount": 58.0, "paidAmount": 0.0, "paymentStatus": "unpaid", "fulfillmentStatus": "pending", "pendingDays": 2,
     "needsReview": false, "reviewReasons": [], "mathVerified": true,
     "inputSource": "whatsapp_screenshot", "inputMethodLabel": "WhatsApp Screenshot",
     "rawProofText": "choc chip - medium: 2, DOUBLE CHOCOLATE SOFT COOKIE - 2, total = RM58, jap i bayar",
@@ -159,7 +185,9 @@ Request: none. Response `SummaryResponse`:
     "unpaidOrders": [], "unpaidCount": 2, "needsReviewCount": 1, "salesCount": 3, "expensesCount": 1, "totalCount": 4,
     "expenseBreakdown": [{"category": "Inventory", "amount": 389.0, "pct": 100}, {"category": "Ingredients", "amount": 0.0, "pct": 0},
                            {"category": "Packaging", "amount": 0.0, "pct": 0}, {"category": "Utilities", "amount": 0.0, "pct": 0}]},
-  "prep": {"activeOrdersCount": 0, "bakeQueue": [], "shoppingList": [], "shoppingAlertsCount": 0},  // deprecated: v1 shape, empty
+  "prep": {"activeOrdersCount": 2, "bakeQueue": [
+      {"skuId": "choc-chip-med", "name": "Chocolate Chip [Medium]", "quantity": 2, "slots": ["Friday 12PM–3PM"]}
+    ], "shoppingList": [], "shoppingAlertsCount": 0},  // v2.2: un-deprecated — pending orders, payment ignored; shoppingList stays []
   "inventory": {
     "stockItems": [
       {"stockItemId": "jar-small", "name": "Jar Small", "stockQty": 6.0, "reorderAt": 6.0, "estimatedCost": 8.0, "lowStock": true},
@@ -174,7 +202,7 @@ Request: none. Response `SummaryResponse`:
     "unitPrice": 23.0, "estimatedCost": 18.0, "stockItemId": "jar-medium", "grossProfit": 5.0, "marginPct": 22}]
 }
 ```
-`prep` is **deprecated** (v2): v1 shape with empty contents (`activeOrdersCount: 0`, empty lists) — never a bare `{}`, so the current frontend doesn't crash. `inventory.bakeQueue` / `inventory.shoppingList` are **deprecated**: always `[]`.
+`prep` is **un-deprecated** (v2.2): `bakeQueue` / `activeOrdersCount` aggregate all PENDING sales (payment status ignored); `shoppingList` / `shoppingAlertsCount` stay empty. `inventory.bakeQueue` / `inventory.shoppingList` are **deprecated**: always `[]`.
 `totalStockValue` = `Σ stockQty × estimatedCost`; `lowStock` = `stockQty <= reorderAt`.
 Margins use the stock item's `estimatedCost` (weighted-average buy price), not recipes.
 
@@ -247,7 +275,7 @@ Request: `multipart/form-data`: `file` (CSV, required). Columns as `SAMPLE_GOOGL
 ```
 
 ### POST /api/transactions
-Request: JSON, discriminated on `kind`. The server recomputes totals and clamps `paidAmount` (`paid` → total, `unpaid` → 0, `partial` → min(total, paidAmount)), builds `itemSummary` / `trustCheckSummary`, issues ids. Only `included` CSV rows are saved.
+Request: JSON, discriminated on `kind`. The server recomputes totals and clamps `paidAmount` (`paid` → total, `unpaid` → 0, `partial` → min(total, paidAmount)), builds `itemSummary` / `trustCheckSummary`, issues ids. Only `included` CSV rows are saved. v2.2: an `OrderDraft` / CSV row may carry `fulfillmentStatus` (default `"pending"`); `"completed"` (walk-in already fulfilled) deducts stock at save.
 ```json
 {"kind": "order", "draft": { "...an OrderDraft, possibly edited by the user..." }}
 {"kind": "csv_batch", "rows": [ "...CsvBatchOrderRow..." ]}
@@ -268,11 +296,15 @@ Response `SaveTransactionsResponse` (`201`):
 ```
 
 ### PATCH /api/transactions/{tx_id}
-Request: `TransactionPatch`, every field optional: `totalAmount`, `paidAmount`, `paymentStatus`, `needsReview`, `reviewReasons`, plus v2 edit fields: `customer`, `pickupDate`, `items[{skuId, quantity, unitPrice}]` (orders) and `supplier`, `receiptNo`, `date`, `category`, `printedTotal`, `lines[{rawName, stockItemId, quantity, unitPrice}]` (receipts). Response: the updated `Transaction`. `404` if unknown id; `422` for unknown `skuId`/`stockItemId`, `quantity <= 0`, or an unparseable receipt `date`.
+Request: `TransactionPatch`, every field optional: `totalAmount`, `paidAmount`, `paymentStatus`, `needsReview`, `reviewReasons`, plus v2 edit fields: `customer`, `pickupDate`, `items[{skuId, quantity, unitPrice}]` (orders) and `supplier`, `receiptNo`, `date`, `category`, `printedTotal`, `lines[{rawName, stockItemId, quantity, unitPrice}]` (receipts), plus v2.2 `fulfillmentStatus` (`"pending" | "completed"`, sales only — `422 {"detail": "fulfillment_status_not_applicable_to_expenses"}` on expenses). Response: the updated `Transaction`. `404` if unknown id; `422` for unknown `skuId`/`stockItemId`, `quantity <= 0`, or an unparseable receipt `date`.
 Server rules: `paid` ⇒ `paidAmount = totalAmount`, set `paidAt` = now, clear `needsReview`; `unpaid` ⇒ `paidAmount = 0`, `paidAt = null`; if only amounts are sent, status is derived and `paidAt` is set only when fully paid. **When `items`/`lines` are sent, `totalAmount` is ignored** (Python recomputes), `paidAmount` is kept and clamped to `[0, total]`, and status is re-derived (`paidAmount >= total` → paid, `0 < paidAmount < total` → partial, else unpaid) unless `paymentStatus` is sent explicitly. Trust checks re-run after an edit — a fixed flag disappears; stock is resynced exactly (see below); every edit is appended to `audit[]` (legacy mark-paid/undo patches record no audit rows).
 ```json
 // mark paid
 {"paymentStatus": "paid"}
+// v2.2: fulfil order (deducts stock; frontend refetches /api/summary after)
+{"fulfillmentStatus": "completed"}
+// v2.2: revert to prep (restores stock)
+{"fulfillmentStatus": "pending"}
 // undo mark-paid (client sends the values it held before)
 {"paymentStatus": "unpaid", "paidAmount": 0, "needsReview": false, "reviewReasons": []}
 // resolve needs-review
@@ -286,12 +318,14 @@ Server rules: `paid` ⇒ `paidAmount = totalAmount`, set `paidAt` = now, clear `
            {"rawName": "Soft cookies", "stockItemId": "soft-cookie", "quantity": 6, "unitPrice": 4.0}]}
 ```
 **Stock/cost on edit:** stock is recomputed exactly per item as
-`opening_qty + Σ(all saved receipt lines' quantity) − Σ(all saved order lines' quantity)`,
-and `estimated_cost` = weighted average over `opening_qty @ opening_cost` + all
-receipt history. This makes a receipt edit exact even after later receipts/orders
-landed. `stock_items` gains `opening_qty` / `opening_cost` (set by seed; the live
-DB needs a one-time recreate). Order saves now decrement stock on the product's
-stock item (the v2 contract rule, previously save-side missing).
+`opening_qty + Σ(all saved receipt lines' quantity) − Σ(COMPLETED order lines' quantity)`
+(v2.2: pending orders consume no stock), and `estimated_cost` = weighted average
+over `opening_qty @ opening_cost` + all receipt history. This makes a receipt or
+order edit exact even after later receipts/orders landed, and a fulfilment flip
+(pending ⇄ completed) or a delete is the same exact recount — never an
+apply-twice. `stock_items` gains `opening_qty` / `opening_cost` (set by seed; the
+live DB needs a one-time recreate). Order saves no longer decrement stock (v2.1
+rule removed in v2.2): stock moves only on fulfilment.
 **Audit:** `Transaction.audit[]` (additive) lists `{"changedAt", "summary", "field", "oldValue", "newValue"}` oldest-first, e.g. `"Seller updated order: Matcha Soft Cookie 3 → 4"` / `"Seller updated date: 15 Nov 2015 → 13 Nov 2026"`.
 Response example (after "mark paid"):
 ```json

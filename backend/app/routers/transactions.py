@@ -9,7 +9,10 @@ Save path contract rules:
 - trust checks run here too: a draft edited between preview and confirm is re-verified
 - receipt saves bump StockItem.stock_qty and update the weighted-average buy price,
   atomically with the ledger insert
-- order saves decrement stock per the contract stock rules (v2: implemented here)
+- v2.2: order saves do NOT touch stock. Stock moves only on the fulfilment
+  lifecycle — created-as-completed, pending->completed (PATCH), completed->pending
+  (revert), DELETE of a completed order — always as an exact resync, so an edit
+  or a repeated PATCH can never double-deduct.
 
 Edit path (PATCH): order items / receipt lines can be edited after saving. Python
 recomputes every total, re-derives payment status, resyncs stock from history
@@ -120,17 +123,26 @@ def _persist_order(db: Session, draft: OrderDraft, source: str,
         created_at=now, paid_at=now if status == "paid" else None,
     )
     db.add(tx)
+    tx.fulfillment_status = draft.fulfillment_status
     for i in draft.items:
         db.add(TransactionItem(transaction_id=tx.id, sku_id=i.sku_id, name=i.name,
                                quantity=i.quantity, unit_price=_r(i.unit_price),
                                line_total=_r(i.line_total or 0)))
-        # Contract stock rule: order line takes stock from the product's stock item.
+    if draft.fulfillment_status == "completed":
+        # walk-in already fulfilled: deduct now (pending saves deduct on completion)
+        for sid in _touched_stock_ids(db, draft.items):
+            _resync_stock_item(db, db.get(StockItem, sid))
+    return tx
+
+
+def _touched_stock_ids(db: Session, items) -> set[str]:
+    """Stock items behind an order's product lines (skus without a stock link are ignored)."""
+    out = set()
+    for i in items:
         product = db.get(Product, i.sku_id)
         if product is not None and product.stock_item_id:
-            stock = db.get(StockItem, product.stock_item_id)
-            if stock is not None:
-                stock.stock_qty = float(stock.stock_qty or 0) - int(i.quantity)
-    return tx
+            out.add(product.stock_item_id)
+    return out
 
 
 def _persist_receipt(db: Session, draft) -> TxRow:
@@ -233,7 +245,9 @@ def _resync_stock_item(db: Session, stock: StockItem) -> None:
 
 
 def _sold_qty(db: Session, sid: str) -> float:
-    """Units of stock item `sid` sold across all saved sale lines (product link)."""
+    """Units of stock item `sid` sold via COMPLETED sale lines (product link).
+    v2.2: pending (unfulfilled) orders do not consume stock — they only appear
+    in the Prep List."""
     total = 0.0
     products = db.query(Product).filter(Product.stock_item_id == sid).all()
     sku_ids = [p.sku_id for p in products]
@@ -242,7 +256,7 @@ def _sold_qty(db: Session, sid: str) -> float:
     rows = db.query(TransactionItem).filter(TransactionItem.sku_id.in_(sku_ids)).all()
     for r in rows:
         tx = db.get(TxRow, r.transaction_id)
-        if tx is not None and tx.type == "sale":
+        if tx is not None and tx.type == "sale" and tx.fulfillment_status == "completed":
             total += int(r.quantity or 0)
     return total
 
@@ -462,10 +476,39 @@ def _apply_receipt_edit(db: Session, row: TxRow, changes: dict) -> None:
                                + ("✓ Verified" if row.math_verified else "✗ Needs review"))
 
 
+def _apply_fulfillment_change(db: Session, row: TxRow, new_status: str) -> None:
+    """pending -> completed deducts stock; completed -> pending restores it.
+    No-op (not even an audit row) when the status is unchanged — stock moves
+    only on an actual change, and always via an exact resync."""
+    if row.fulfillment_status == new_status:
+        return
+    _audit(db, row, "fulfillment_status",
+           f"Seller updated fulfilment: {row.fulfillment_status} → {new_status}",
+           row.fulfillment_status, new_status)
+    row.fulfillment_status = new_status
+    _resync_touched(db, row)
+
+
+def _resync_touched(db: Session, row: TxRow) -> None:
+    """Exact stock resync over every stock item behind the row's lines."""
+    sids = _touched_stock_ids(db, row.items)
+    for sid in sids:
+        stock = db.get(StockItem, sid)
+        if stock is not None:
+            _resync_stock_item(db, stock)
+
+
 def _apply_patch(body: TransactionPatch, row: TxRow, db: Session) -> TxRow:
     """PATCH core: keep the legacy mark-paid/undo/resolve behaviour when no edit
-    fields are sent; route order/receipt edits to their handlers."""
+    fields are sent; route order/receipt edits to their handlers. v2.2:
+    fulfillmentStatus patches the fulfilment lifecycle (sales only) and resyncs
+    stock — an exact recount, so no status change = no stock change."""
     changes = body.model_dump(exclude_unset=True)
+    if "fulfillment_status" in changes:
+        if row.type != "sale":
+            raise HTTPException(422, "fulfillment_status_not_applicable_to_expenses")
+        _apply_fulfillment_change(db, row, changes["fulfillment_status"])
+        del changes["fulfillment_status"]
     edit_keys = {"items", "customer", "pickup_date",
                  "lines", "supplier", "receipt_no", "date", "category", "printed_total"}
     if edit_keys & changes.keys():
@@ -575,11 +618,20 @@ def save_transactions(body: SaveTransactionRequest, db: Session = Depends(get_db
 def delete_transaction(tx_id: str, db: Session = Depends(get_db)):
     """Remove a transaction and its line items (frontend Buku Tunai delete button).
     The linked Receipt (if any) is kept — it remains in GET /api/receipts as the
-    supplier-invoice record; only the ledger row goes. 404 on unknown id."""
+    supplier-invoice record; only the ledger row goes. 404 on unknown id.
+    v2.2: deleting a COMPLETED sale restores its stock (pending orders never
+    took stock); the resync runs after the row is gone so the recount excludes it."""
     row = db.get(TxRow, tx_id)
     if row is None:
         raise HTTPException(404, "transaction_not_found")
-    db.query(TransactionItem).filter(TransactionItem.transaction_id == tx_id).delete()
+    sids = _touched_stock_ids(db, row.items)
+    # audits have no delete cascade — remove them explicitly (items cascade with the row)
+    db.query(TransactionAudit).filter(TransactionAudit.transaction_id == tx_id).delete()
     db.delete(row)
+    db.flush()  # items + row gone before the recount, so it excludes this order
+    for sid in sids:
+        stock = db.get(StockItem, sid)
+        if stock is not None:
+            _resync_stock_item(db, stock)
     db.commit()
     return None
