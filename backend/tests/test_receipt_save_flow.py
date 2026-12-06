@@ -154,3 +154,36 @@ def test_real_prices_receipt_against_real_seed():
             assert float(stock.stock_qty) == float(qty), f"{sid}: {stock.stock_qty} != {qty}"
             assert float(stock.estimated_cost) > 0               # buy price recorded
         assert float(db.get(Receipt, "#R-103").total) == 371.0
+
+
+def test_delete_transaction_removes_row_and_items():
+    """Frontend Buku Tunai delete button: DELETE /api/transactions/{tx_id}."""
+    _seed_with_stock()
+    c = make_client()
+    # save an order, then delete it
+    draft = json.loads((FIXTURES / "whatsapp_draft_simple.json").read_text(encoding="utf-8")) \
+        if (FIXTURES / "whatsapp_draft_simple.json").exists() else None
+    order = {
+        "kind": "order",
+        "draft": {
+            "customer": "Customer D", "pickupSlot": "Friday 12PM–3PM",
+            "paymentStatus": "unpaid", "paidAmount": 0, "inputSource": "whatsapp_text",
+            "rawProofText": "x",
+            "items": [{"skuId": "choc-chip-med", "name": "Chocolate Chip [Medium]",
+                       "quantity": 1, "unitPrice": 23.0}],
+        },
+    }
+    r = c.post("/api/transactions", json=order)
+    assert r.status_code == 201, r.text
+    tx_id = r.json()["transactions"][0]["id"]
+
+    d = c.delete(f"/api/transactions/{tx_id}")
+    assert d.status_code == 204, d.text
+    # gone from DB (this test app mounts only the transactions router — no /api/orders here)
+    with SessionLocal() as db:
+        assert db.get(TxRow, tx_id) is None
+        assert db.query(TransactionItem).filter_by(transaction_id=tx_id).count() == 0
+    # unknown id -> 404
+    assert c.delete("/api/transactions/NOPE").status_code == 404
+    # double delete -> 404
+    assert c.delete(f"/api/transactions/{tx_id}").status_code == 404
