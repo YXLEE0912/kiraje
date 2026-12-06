@@ -31,6 +31,11 @@ written in the chat:
 Return ONLY a JSON object with exactly these keys:
 {
   "customer": string,             // customer name/alias only, never a phone number
+                                  // NEVER use a greeting, interjection, or reply word as the
+                                  // name (e.g. "hi", "hiiii", "hello", "hey", "ok", "哈喽", "你好",
+                                  // "在吗"). If no actual name/title for the buyer appears in the
+                                  // chat (like "Dr X", "Puan Y", "akak", a stated name), use the
+                                  // literal string "Customer"
   "pickupDate": string | null,    // ISO date (YYYY-MM-DD) if a pickup/delivery date is mentioned, else null
   "pickupSlot": string,           // pickup slot or "" if none mentioned
   "items": [
@@ -105,6 +110,26 @@ def extract_order(
     return build_order_draft(parsed, raw_text or "", input_source, products)
 
 
+_GREETING_RE = re.compile(
+    r"^(h+i+|hello+|hey+|hai+|yo+|ok+|okay2|hihi+|haha+|哈喽|你好|在吗|您好)[\s!！~。.,]*$",
+    re.IGNORECASE,
+)
+
+
+def _clean_customer_name(raw: str | None) -> str:
+    """Greeting/interjection words are never customer names (real-data finding:
+    'hiiii' was stored as a customer). Falls back to the generic alias."""
+    name = (raw or "").strip()
+    if not name or _GREETING_RE.match(name):
+        return "Customer"
+    # strip a leading greeting + punctuation; if nothing name-like remains → Customer
+    stripped = _GREETING_RE.sub("", name).strip(" ,.!?:；，")
+    stripped = re.sub(r"^[，,。.\s]+", "", stripped)
+    if not stripped or _GREETING_RE.match(stripped):
+        return "Customer"
+    return name
+
+
 def build_order_draft(parsed: dict, raw_text: str, input_source: str, products: Sequence) -> OrderDraft:
     """Turn the LLM's fields into an OrderDraft. Python applies price precedence and
     recomputes every total; the model's numbers are never trusted for maths."""
@@ -160,7 +185,7 @@ def build_order_draft(parsed: dict, raw_text: str, input_source: str, products: 
 
     cue = parsed.get("cuePhrase")
     return verify_order(OrderDraft(
-        customer=parsed.get("customer") or "Customer",
+        customer=_clean_customer_name(parsed.get("customer")),
         pickup_slot=parsed.get("pickupSlot") or "",
         payment_status=status,
         paid_amount=paid,
@@ -289,19 +314,44 @@ def _stock_names(stock_items: Sequence) -> dict[str, str]:
 _FUZZY_THRESHOLD = 0.75
 
 
-def _fuzzy_match(raw: str, lookup: dict[str, str], stock_names: dict[str, str]) -> tuple[str | None, str | None]:
+def _fuzzy_match(
+    raw: str,
+    lookup: dict[str, str],
+    stock_names: dict[str, str],
+    costs: dict[str, float] | None = None,
+    unit_price: float | None = None,
+) -> tuple[str | None, str | None]:
     """Best difflib match of rawName against every folded name+alias.
-    Returns (stockItemId, matched_label) — (None, None) below the 0.75 threshold."""
-    best_ratio, best_id, best_label = 0.0, None, None
+
+    Price-aware (v2, real-data finding): when the line states a unit price and
+    candidate costs are known, candidates whose estimated_cost deviates >30%
+    from the line price are rejected — "Dubai chew @RM5" must not match
+    dubai-chewy (RM8) when RM5-priced items exist. Returns
+    (stockItemId, matched_label) — (None, None) below the 0.75 threshold."""
     raw_f = _fold(raw)
     if not raw_f:
         return None, None
+
+    def _cost_ok(sid: str) -> bool:
+        if not costs or not unit_price or sid not in costs or costs[sid] <= 0:
+            return True
+        return abs(costs[sid] - unit_price) / costs[sid] <= 0.30
+
+    # price-aware: if the best name match conflicts with the line's unit price,
+    # return None — the seller assigns/splits in the preview. A wrong auto-match
+    # silently corrupts stock costs (real case: dubai RM8 ← RM5 lumped line);
+    # leaving it unassigned is always safe.
+    best_ratio, best_id, best_label = 0.0, None, None
+    best_ok = False
     for label, sid in lookup.items():
         ratio = SequenceMatcher(None, raw_f, label).ratio()
         if ratio > best_ratio:
             best_ratio, best_id, best_label = ratio, sid, label
+            best_ok = _cost_ok(sid)
     if best_ratio >= _FUZZY_THRESHOLD:
-        return best_id, stock_names.get(best_id, best_id)
+        if best_ok:
+            return best_id, stock_names.get(best_id, best_id)
+        return None, None  # name matched but price disagrees — flag for the seller
     return None, None
 
 
@@ -353,6 +403,8 @@ def build_receipt_draft(
     trusted for maths."""
     lookup = _stock_lookup(stock_items)
     stock_names = _stock_names(stock_items)
+    costs = {getattr(s, "id", None): float(s.estimated_cost or 0)
+             for s in stock_items if getattr(s, "id", None)}
     has_catalog = bool(lookup)
     reasons: list[str] = []
     lines: list[ReceiptLineItem] = []
@@ -396,7 +448,8 @@ def build_receipt_draft(
         stock_id = None if it.get("unclear") is True else (lookup.get(_fold(raw)) if raw else None)
         fuzzy_reason = None
         if raw and stock_id is None and has_catalog and it.get("unclear") is not True:
-            stock_id, matched_name = _fuzzy_match(raw, lookup, stock_names)
+            stock_id, matched_name = _fuzzy_match(raw, lookup, stock_names,
+                                                  costs=costs, unit_price=unit_price)
             if stock_id is not None:
                 fuzzy_reason = f"matched '{raw}' to {matched_name}, please confirm"
             else:

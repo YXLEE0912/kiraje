@@ -148,15 +148,38 @@ def _is_unseeded(db: Session) -> bool:
     return stock_count == 0
 
 
+def _pack_queue(rows: list[TxRow]) -> tuple[list[dict], int]:
+    """Reseller 'prep' = what to pack for upcoming-pickup orders: aggregate each
+    order's items per SKU+name, with pickup slots. (Name kept from v1 shape.)"""
+    totals: dict[tuple[str, str], dict] = {}
+    active = 0
+    for t in rows:
+        if t.type != "sale" or not t.is_upcoming_pickup:
+            continue
+        active += 1
+        for item in t.items:
+            key = (item.sku_id or item.name, item.name)
+            e = totals.setdefault(key, {"skuId": item.sku_id or "", "name": item.name,
+                                        "quantity": 0, "slots": set()})
+            e["quantity"] += item.quantity
+            if t.pickup_slot:
+                e["slots"].add(t.pickup_slot)
+    queue = [{"skuId": k[0], "name": v["name"], "quantity": v["quantity"],
+              "slots": sorted(v["slots"])}
+             for k, v in sorted(totals.items(), key=lambda kv: -kv[1]["quantity"])]
+    return queue, active
+
+
 def _summary(db: Session) -> SummaryResponse:
     if _is_unseeded(db):
         return _fallback_summary()
     rows = _load_transactions(db)
     stock = _stock_items(db)
     catalog = _catalog(db)
+    queue, active = _pack_queue(rows)
     return SummaryResponse(
         dashboard=_dashboard(rows),
-        prep=PrepAndShoppingList(),  # deprecated v1 shape: empty lists
+        prep=PrepAndShoppingList(active_orders_count=active, bake_queue=queue),
         inventory=_inventory(stock),
         margins=_margins(catalog),
     )
@@ -170,6 +193,7 @@ def bootstrap(db: Session = Depends(get_db)):
     rows = _load_transactions(db)
     stock = _stock_items(db)
     catalog = _catalog(db)
+    queue, active = _pack_queue(rows)
     return BootstrapResponse(
         transactions=[to_transaction(t) for t in rows],
         seller_profile=_seller(db),
@@ -178,7 +202,7 @@ def bootstrap(db: Session = Depends(get_db)):
         stock_items=stock,
         summary=SummaryResponse(
             dashboard=_dashboard(rows),
-            prep=PrepAndShoppingList(),
+            prep=PrepAndShoppingList(active_orders_count=active, bake_queue=queue),
             inventory=_inventory(stock),
             margins=_margins(catalog),
         ),
