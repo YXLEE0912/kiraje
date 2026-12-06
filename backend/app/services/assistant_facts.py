@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Transaction as TxRow
+from app.models import Product, Transaction as TxRow
 from app.routers.dashboard import _catalog, _stock_items
 from app.routers.orders import display_date
 from app.services.calc import inventory_summary, sku_margins
@@ -87,8 +87,7 @@ def build_facts(db: Session, question: str, today: date | None = None) -> dict:
         "orderCount": len(sales),
         "topProducts": [{"name": n, "quantity": q}
                         for n, q in sorted(qty.items(), key=lambda kv: -kv[1])[:5]],
-        "lowStock": [{"name": s.name, "stockQty": s.stock_qty, "reorderAt": s.reorder_at}
-                     for s in inv.low_stock],
+        "lowStock": _low_stock_with_cookies(db, inv),
         "totalStockValue": inv.total_stock_value,
         "margins": [{"name": m["name"], "unitPrice": m["unit_price"],
                      "cost": m["estimated_cost"], "grossProfit": m["gross_profit"],
@@ -119,3 +118,23 @@ def template_answer(language: str, facts: dict) -> str:
             f"unpaid RM{f['unpaidTotal']:.2f} ({f['unpaidCount']} customers: {unpaid}), "
             f"expenses RM{f['expenses']:.2f}, cash after expenses RM{f['cashAfterExpenses']:.2f}. "
             f"Low stock: {low}.")
+
+def _low_stock_with_cookies(db: Session, inv) -> list[dict]:
+    """Expand low-stock entries into the cookie products that resell each stock
+    item (the seller thinks in cookies, not jar sizes). One entry per product;
+    entries with no linked product keep the stock-item name."""
+    products = db.scalars(select(Product)).all()
+    by_stock: dict[str, list[str]] = {}
+    for p in products:
+        if p.stock_item_id:
+            by_stock.setdefault(p.stock_item_id, []).append(p.name)
+    out = []
+    for s in inv.low_stock:
+        names = by_stock.get(s.stock_item_id, [])
+        if names:
+            out.append({"name": ", ".join(names), "stockQty": s.stock_qty,
+                        "reorderAt": s.reorder_at})
+        else:
+            out.append({"name": s.name, "stockQty": s.stock_qty,
+                        "reorderAt": s.reorder_at})
+    return out
