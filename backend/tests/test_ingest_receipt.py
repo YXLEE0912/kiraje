@@ -353,11 +353,11 @@ def test_date_sanity_helper_semantics():
 
 
 def test_fuzzy_match_above_threshold(client, override_ilmu, clean_stock):
-    """No exact match but difflib >= 0.75: stockItemId set + 'please confirm' reason."""
+    """No exact match but difflib >= 0.75 and price agrees: stockItemId set + 'please confirm'."""
     seed_stock([("soft-cookie", "Soft Cookie", ["Soft", "Soft Cookie", "Soft Cookies", "SC"])])
     fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
-        {"rawName": "Soft (ooties", "quantity": 6, "unitPrice": 4, "amount": 24, "unclear": False},
-    ], printedTotal=24))
+        {"rawName": "Soft (ooties", "quantity": 6, "unitPrice": 8, "amount": 48, "unclear": False},
+    ], printedTotal=48))
     override_ilmu(fake)
     body = post_receipt(client).json()
     li = body["lineItems"][0]
@@ -365,6 +365,21 @@ def test_fuzzy_match_above_threshold(client, override_ilmu, clean_stock):
     assert any(r.startswith("matched 'Soft (ooties' to Soft Cookie, please confirm")
                for r in body["reviewReasons"])
     assert not any("unknown item" in x for x in body["reviewReasons"])
+
+
+def test_price_conflicting_match_left_unassigned(client, override_ilmu, clean_stock):
+    """v2 price-aware matching (real-data finding): a fuzzy name match whose unit
+    price conflicts with the stock item's cost (>30%) is NOT auto-assigned —
+    the line stays unassigned so the seller maps it in the preview."""
+    seed_stock([("dubai-chewy", "Dubai Chewy", ["Dubai", "Dubai Chewy"])])
+    fake = FakeIlmu(vision_result=receipt_parse(lineItems=[
+        {"rawName": "Dubai chew", "quantity": 18, "unitPrice": 5, "amount": 90, "unclear": False},
+    ], printedTotal=90))
+    override_ilmu(fake)
+    body = post_receipt(client).json()
+    li = body["lineItems"][0]
+    assert li["stockItemId"] is None  # name matched dubai-chewy@8 but price @5 rejected
+    assert any("unknown item" in x for x in body["reviewReasons"])
 
 
 def test_fuzzy_match_below_threshold_unmatched(client, override_ilmu, clean_stock):
