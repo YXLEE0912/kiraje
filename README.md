@@ -14,7 +14,9 @@
 ![Backend tests](https://img.shields.io/badge/backend_tests-188_passing-2D6A4F)
 ![Languages](https://img.shields.io/badge/language-BM_%2B_EN-blue)
 
-🎬 Demo Video: **[Demo video link]** · 🌐 Live Demo: **https://humorous-joy-production-3217462b.up.railway.app/** · 📊 Real User Evidence: **[Pitch deck link]**
+🎬 Demo Video: **https://drive.google.com/file/d/1BwW_iww1963y7-73q01NhobC9Wd-JBeV/view** 
+🌐 Live Demo: **https://humorous-joy-production-3217462b.up.railway.app/** 
+📊 Real User Evidence: **https://docs.google.com/document/d/1-1JUodC2flhsoEfMM7K0TEJL8UHmCOHxTEjzRquBLqU/edit?usp=sharing**
 
 </div>
 
