@@ -271,15 +271,6 @@ Full shapes live in [`backend/CONTRACT.md`](backend/CONTRACT.md); live docs at `
 - **Monthly reports** — exports are weekly only today.
 - **Manual stock corrections** — stock changes only through receipts and fulfilment; a `PATCH /api/stock/{stockItemId}` is an open question in the contract.
 
-## 👥 Team
-
-| Name | GitHub | Role |
-| :--- | :--- | :--- |
-| Tan Wen Jie | [@mosquito-canfly](https://github.com/mosquito-canfly) | Backend |
-| [Name] | [@github-handle] | [Role] |
-| [Name] | [@github-handle] | [Role] |
-| [Name] | [@github-handle] | [Role] |
-
 ---
 
 <div align="center">
